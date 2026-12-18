@@ -72,7 +72,7 @@ Chỉ một tab có quyền ghi khi trình duyệt hỗ trợ Web Locks. Tab th�
 
 Lõi học không gọi dịch vụ ngoài; sau khi cài/build có thể dùng với server cục bộ mà không cần Internet. Chưa có PWA/service worker, nên vẫn cần server và tài nguyên cục bộ khi tải trang. Responsive hỗ trợ màn hình nhỏ; bản localhost này chưa cung cấp cách truy cập/đồng bộ từ điện thoại.
 
-Đây là app hỗ trợ từ vựng, chưa phải hệ luyện đề, luyện hội thoại, chấm IELTS/TOEIC hoặc đánh giá câu tự do. Bộ mẫu và ví dụ tự soạn, không phải đề hoặc danh sách từ chính thức. AI, nội dung nghe, PWA và đồng bộ nằm ở roadmap trong `PLAN.md`.
+Đây là app hỗ trợ từ vựng, chưa phải hệ luyện đề, luyện hội thoại, chấm IELTS/TOEIC hoặc đánh giá câu tự do. Bộ mẫu và ví dụ tự soạn, không phải đề hoặc danh sách từ chính thức. AI, nội dung nghe, PWA và đồng bộ nằm ở [kế hoạch sản phẩm](docs/2026-12-14-product-plan.md). Kế hoạch bản Android nằm tại [kế hoạch Android](docs/2026-12-18-android-plan.md).
 
 ## Kiểm tra và cấu trúc
 
@@ -93,6 +93,6 @@ Kết quả bàn giao 14/12/2026: 23/23 kiểm tra nghiệp vụ/lưu trữ và 
 - `tests/`: kiểm tra nghiệp vụ và lỗi lưu trữ; `tests/browser/`: luồng browser desktop/mobile.
 - `server.mjs`, `start.cmd`: phục vụ bản build trên loopback.
 - `artifacts/`: ảnh chụp từ các luồng kiểm tra giao diện.
-- `PLAN.md`: nghiên cứu, quyết định, roadmap và trạng thái bàn giao.
+- `docs/`: các kế hoạch đặt tên theo ngày lập (`YYYY-MM-DD`), gồm [kế hoạch sản phẩm](docs/2026-12-14-product-plan.md) và [kế hoạch Android](docs/2026-12-18-android-plan.md).
 
 Dependency được khóa bằng phiên bản cụ thể và `package-lock.json`: `ts-fsrs@6.0.1`, model `FSRS-7`, retention `0.90`, không tối ưu tham số cá nhân. Giấy phép runtime được sinh ở `public/THIRD-PARTY-NOTICES.txt` và có trong bản build. Backup hiện hỗ trợ schema 1 với cấu hình scheduler này; file khác phiên bản bị từ chối, chưa có migration từ phiên bản app khác.
