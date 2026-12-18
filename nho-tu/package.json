@@ -1,0 +1,38 @@
+{
+  "name": "nho-tu",
+  "version": "1.0.0",
+  "private": true,
+  "main": "desktop/main.cjs",
+  "author": "Nhớ Từ",
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Sổ từ vựng IELTS / TOEIC cá nhân với lịch ôn FSRS",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4174 --strictPort",
+    "build": "tsc --noEmit && node scripts/notices.mjs && vite build",
+    "start": "node server.mjs",
+    "check": "tsc --noEmit && node --check server.mjs && node --check desktop/main.cjs && node --check desktop/assets.cjs",
+    "test": "node --test --experimental-test-isolation=none tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "desktop:runtime": "node node_modules/electron/install.js",
+    "desktop": "electron .",
+    "build:windows": "npm run build && electron-builder --win --x64 --publish never && node scripts/windows-manifest.mjs",
+    "test:desktop": "node scripts/test-desktop.mjs",
+    "test:portable": "node scripts/test-portable.mjs"
+  },
+  "dependencies": {
+    "ts-fsrs": "6.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.12",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "fake-indexeddb": "6.2.9",
+    "typescript": "7.0.2",
+    "vite": "8.4.3"
+  }
+}
