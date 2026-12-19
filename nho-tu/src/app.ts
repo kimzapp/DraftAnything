@@ -1,10 +1,15 @@
 import './styles.css';
-import { emptyState, uid, prompt } from './core/model.ts';
+import './platform/android.css';
+import { emptyState, uid, prompt, stateLimits } from './core/model.ts';
 import type { AppState, Vocabulary, FilterGoal, Rating, Deck } from './core/model.ts';
 import { queue } from './core/queue.ts';
 import { upsertVocabulary, removeVocabulary } from './core/vocabulary.ts';
 import { startSession, selectNext, revealAnswer, rateCard, undoReview } from './core/study.ts';
-import { openStore, loadState, saveState } from './data/storage.ts';
+import { indexedDBStore } from './data/state-store.ts';
+import type { StateStore } from './data/state-store.ts';
+import { androidStore } from './data/android-store.ts';
+import { android, isAndroid, minimizeAndroid, watchAndroid } from './platform/android.ts';
+import { pickDocument, saveDocument } from './platform/documents.ts';
 import { addStarter, starterDecks, starterVocabulary } from './data/starter-decks.ts';
 import { backupText, validateBackup, vocabularyCSV, parseDelimited, guessMapping, prepareImport, commitImport } from './data/import-export.ts';
 import type { Mapping } from './data/import-export.ts';
@@ -13,51 +18,118 @@ import type { UIState, View } from './ui/views.ts';
 import { esc, icon, timeLabel } from './ui/helpers.ts';
 
 const root=document.querySelector<HTMLDivElement>('#app')!, modal=document.querySelector<HTMLDialogElement>('#modal')!;
-let state:AppState=emptyState(),db:IDBDatabase,busy=false,toastTimer:ReturnType<typeof setTimeout>;
+let state:AppState=emptyState(),store:StateStore|undefined,busy=false,toastTimer:ReturnType<typeof setTimeout>;
 const ui:UIState={view:'home',goal:'all',search:'',deck:'',tag:'',status:'',days:7,readOnly:false,voices:[]};
-const channel=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('nho-tu-changes'):null;
+const channel=!isAndroid&&typeof BroadcastChannel!=='undefined'?new BroadcastChannel('nho-tu-changes'):null;
 const viewNames=['home','study','library','progress','settings'];
-function toast(message:string){const t=document.querySelector('#toast')!;t.textContent=message;t.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('visible'),5000);}
+const viewHistory:View[]=[];
+let modalEdited=false, active=true;
+let draftTimer:ReturnType<typeof setTimeout>|undefined;
+let writingDraft:Promise<void>|undefined;
+let pendingDraft:{attemptId:string;answer:string}|undefined;
+let timedAttempt:string|undefined, activeSince:number|undefined, studiedMs=0;
+function trackStudyTime(){
+  if(!isAndroid)return;
+  const now=performance.now(), session=state.session;
+  const attempt=session&&!session.learningPreview&&session.cardId?session.attemptId:undefined;
+  if(activeSince!==undefined)studiedMs+=now-activeSince;
+  if(timedAttempt!==attempt){timedAttempt=attempt;studiedMs=0;}
+  activeSince=attempt&&active&&ui.view==='study'?now:undefined;
+}
+function stopSpeech(){if(isAndroid)void android.stopSpeech().catch(()=>{});}
+function toast(message:string){const t=document.querySelector('#toast');if(!t)return;t.textContent=message;t.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('visible'),5000);}
 function render(){
   const searchFocused=document.activeElement?.id==='search', selection=searchFocused?(document.activeElement as HTMLInputElement).selectionStart:null;
   root.innerHTML=shell(state,ui);
   if(searchFocused){const input=root.querySelector<HTMLInputElement>('#search')!;input.focus();input.setSelectionRange(selection,selection);}
 }
-function navigate(view:View){ui.view=view;history.replaceState(null,'',`#${view}`);render();window.scrollTo({top:0,behavior:'instant'});}
-async function mutate(action:(draft:AppState)=>void,redraw=true):Promise<boolean>{
+function navigate(view:View,remember=true){
+  if(isAndroid&&ui.view!==view){
+    if(remember)viewHistory.push(ui.view);
+    void flushDraft();
+    stopSpeech();
+  }
+  ui.view=view;trackStudyTime();history.replaceState(null,'',`#${view}`);render();window.scrollTo({top:0,behavior:'instant'});
+}
+
+async function flushDraft(){
+  clearTimeout(draftTimer);
+  if(busy||writingDraft||!store)return;
+  const draft=pendingDraft, session=state.session;
+  pendingDraft=undefined;
+  if(!draft||!session||session.revealed||session.attemptId!==draft.attemptId||session.answer===draft.answer)return;
+  const next={...state,session:{...session,answer:draft.answer}};
+  writingDraft=(store.saveStudy?.(next,state)??store.save(next,state.revision)).then(saved=>{state=saved;}).catch(error=>toast(error.message));
+  try{await writingDraft;}finally{writingDraft=undefined;if(pendingDraft&&!busy)void flushDraft();}
+}
+function cloneStudyDraft(previous:AppState):AppState {
+  const changedCards=new Set([previous.session?.cardId,previous.lastUndo?.session.cardId]);
+  return {...previous,session:structuredClone(previous.session),reviews:[...previous.reviews],
+    cards:previous.cards.map(card=>changedCards.has(card.id)?{...card}:card)};
+}
+
+const mutateStudy=(action:(draft:AppState)=>void)=>mutate(action,true);
+
+async function mutate(action:(draft:AppState)=>void,studyOnly=false):Promise<boolean>{
   if(ui.readOnly){toast('Tab này chỉ xem. Đóng tab đang học rồi tải lại để chỉnh sửa.');return false;}
-  if(busy)return false;
+  if(busy||!store)return false;
   busy=true;
-  try{const draft=structuredClone(state);const input=root.querySelector<HTMLInputElement>('#answer');if(input&&draft.session&&!draft.session.revealed)draft.session.answer=input.value;action(draft);state=await saveState(db,draft,state.revision);channel?.postMessage('changed');if(redraw)render();return true;}
+  const input=root.querySelector<HTMLInputElement>('#answer'), attempt=state.session?.attemptId;
+  try{
+    await writingDraft;
+    const draft=studyOnly&&store.saveStudy?cloneStudyDraft(state):structuredClone(state);
+    if(!isAndroid||pendingDraft?.attemptId===attempt)pendingDraft=undefined;
+    if(input&&draft.session?.attemptId===attempt&&draft.session&&!draft.session.revealed)draft.session.answer=input.value;
+    action(draft);
+    const limits={decks:'bộ từ',vocabulary:'mục từ',cards:'thẻ',reviews:'lượt ôn'};
+    for(const key of ['decks','vocabulary','cards','reviews'] as const){
+      if(draft[key].length>stateLimits[key])throw new Error(`Sổ đã đạt giới hạn ${stateLimits[key].toLocaleString('vi-VN')} ${limits[key]}. Thay đổi chưa được lưu.`);
+    }
+    state=await (studyOnly&&store.saveStudy?store.saveStudy(draft,state):store.save(draft,state.revision));
+    if(attempt!==state.session?.attemptId)stopSpeech();
+    trackStudyTime();channel?.postMessage('changed');render();return true;
+  }
   catch(e){toast((e as Error).message);return false;}
-  finally{busy=false;}
+  finally{busy=false;if(pendingDraft)void flushDraft();}
 }
 function openModal(title:string,body:string,subtitle=''){
+  modalEdited=false;
   modal.innerHTML=`<div class="modal-header"><div><h2>${esc(title)}</h2>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div><button class="icon-button" data-action="close-modal" aria-label="Đóng hộp thoại">${icon('close')}</button></div><div class="modal-body">${body}</div>`;
   if(!modal.open)modal.showModal();
 }
 function closeModal(){modal.close();modal.innerHTML='';}
+function dismissModal(){
+  if(isAndroid&&modalEdited&&!window.confirm('Bỏ thay đổi chưa lưu?'))return;
+  closeModal();
+}
 function confirmModal(title:string,text:string,label:string,callback:()=>Promise<void>,danger=false,extra=''){
   openModal(title,`<p class="muted">${esc(text)}</p>${extra}<div class="modal-actions"><button class="button secondary" data-action="close-modal">Hủy</button><button class="button ${danger?'danger':'primary'}" id="confirm-action">${esc(label)}</button></div>`);
   modal.querySelector('#confirm-action')!.addEventListener('click',async()=>{const b=modal.querySelector<HTMLButtonElement>('#confirm-action')!;b.disabled=true;try{await callback();}catch(e){toast((e as Error).message);b.disabled=false;}});
 }
-function download(filename:string,text:string,mime='application/json'){
-  const url=URL.createObjectURL(new Blob([text],{type:mime})),a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+async function download(filename:string,text:string,mime='application/json'){
+  try{if(await saveDocument(filename,text,mime)&&isAndroid)toast('Đã lưu file.');}catch(e){toast((e as Error).message);}
 }
 function backup(){download(`nho-tu-${new Date().toISOString().slice(0,10)}.json`,backupText(state));}
-function filePicker(accept:string,handler:(file:File)=>Promise<void>){const input=document.createElement('input');input.type='file';input.accept=accept;input.onchange=()=>{const f=input.files?.[0];if(f)handler(f).catch(e=>toast((e as Error).message));};input.click();}
+async function filePicker(kind:'csv'|'json',handler:(text:string)=>void){
+  try{const text=await pickDocument(kind);if(text!==null)handler(text);}catch(e){toast((e as Error).message);}
+}
 function requireWritable(){if(ui.readOnly){toast('Tab này chỉ xem. Hãy mở lại sau khi đóng tab đang học.');return false;}return true;}
-function readVoices(){ui.voices=typeof speechSynthesis==='undefined'?[]:speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith('en'));}
+async function readVoices(){
+  if(isAndroid){ui.voices=(await android.listVoices()).voices;return;}
+  ui.voices=typeof speechSynthesis==='undefined'?[]:speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith('en'));
+}
 function speak(text:string){
+  if(isAndroid){void android.speak({text,voice:state.settings.voice}).catch(e=>toast(e.message));return;}
   if(typeof speechSynthesis==='undefined'||!ui.voices.length){toast('Chưa có giọng tiếng Anh trên thiết bị. Bạn vẫn có thể học bằng chữ.');return;}
   speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(text);utterance.lang='en-US';utterance.rate=.88;
-  utterance.voice=ui.voices.find(v=>v.voiceURI===state.settings.voice)??ui.voices.find(v=>v.localService)??ui.voices[0];
+  const voices=speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith('en'));
+  utterance.voice=voices.find(v=>v.voiceURI===state.settings.voice)??voices.find(v=>v.localService)??voices[0]??null;
   utterance.onerror=()=>toast('Giọng đọc chưa khả dụng. Thử giọng khác trong Cài đặt.');speechSynthesis.speak(utterance);
 }
 function begin(mode:'scheduled'|'practice'='scheduled'){
   const minutes=Number(root.querySelector<HTMLSelectElement>('#session-minutes')?.value??state.settings.minutes);
   if(mode==='scheduled'&&state.session&&state.session.goal===ui.goal&&state.session.mode===mode){navigate('study');return;}
-  const run=async()=>{if(await mutate(d=>startSession(d,ui.goal,minutes,mode))){closeModal();navigate('study');}};
+  const run=async()=>{if(await mutateStudy(d=>startSession(d,ui.goal,minutes,mode))){closeModal();navigate('study');}};
   if(state.session?.cardId)confirmModal('Bắt đầu buổi mới?','Buổi hiện tại sẽ kết thúc. Những lượt đã lưu vẫn được giữ.','Bắt đầu buổi mới',run);else void run();
 }
 function showStarter(id:string){
@@ -75,8 +147,8 @@ function wordForm(id?:string){
   const updatePreview=()=>{const tmp={...v,example:example.value,meaning:(modal.querySelector('[name=meaning]') as HTMLInputElement).value,clozeStart:start,clozeEnd:end};modal.querySelector('#cloze-preview')!.innerHTML=`<strong>MẶT HỎI DỰ KIẾN</strong>${esc(prompt(tmp,'typing')||'Nhập nghĩa hoặc một câu ví dụ để xem trước.')}`;};
   example.oninput=()=>{start=-1;end=-1;updatePreview();};
   modal.querySelector('[name=meaning]')!.addEventListener('input',updatePreview);
-  modal.querySelector('#select-cloze')!.addEventListener('click',()=>{if(example.selectionEnd>example.selectionStart){start=example.selectionStart;end=example.selectionEnd;updatePreview();}else toast('Bôi chọn đoạn cần ẩn trong câu ví dụ trước.');});
-  modal.querySelector('#clear-cloze')!.addEventListener('click',()=>{start=-1;end=-1;updatePreview();});updatePreview();
+  modal.querySelector('#select-cloze')!.addEventListener('click',()=>{if(example.selectionEnd>example.selectionStart){start=example.selectionStart;end=example.selectionEnd;modalEdited=true;updatePreview();}else toast('Bôi chọn đoạn cần ẩn trong câu ví dụ trước.');});
+  modal.querySelector('#clear-cloze')!.addEventListener('click',()=>{if(start!==-1)modalEdited=true;start=-1;end=-1;updatePreview();});updatePreview();
   modal.querySelector('#word-form')!.addEventListener('submit',async e=>{
     e.preventDefault();const f=new FormData(e.target as HTMLFormElement),get=(key:string)=>String(f.get(key)??'').trim();
     const edited:Vocabulary={...v,term:get('term'),meaning:get('meaning'),deckId:get('deckId'),pos:get('pos'),ipa:get('ipa'),englishDefinition:get('englishDefinition'),collocation:get('collocation'),example:String(f.get('example')??''),clozeStart:start,clozeEnd:end,alternatives:get('alternatives').split('\n').map(x=>x.trim()).filter(Boolean),tags:get('tags').split(',').map(x=>x.trim()).filter(Boolean),notes:get('notes'),source:get('source'),difficult:f.has('difficult'),suspended:f.has('suspended')};
@@ -99,9 +171,8 @@ function csvImport(){
   if(!requireWritable())return;
   if(!state.decks.length){deckForm(undefined,csvImport);return;}
   openModal('Nhập từ CSV / TSV',`<p class="muted">File UTF-8 có dòng tiêu đề. Cần ít nhất hai cột từ và nghĩa. Bạn sẽ chọn cột và xem trước trước khi nhập.</p><p class="fine-print">Cột gợi ý: term, meaning, example, pos, tags, collocation, english_definition, pronunciation (IPA). Nhãn ngăn bằng dấu chấm phẩy. Lần nhập này tạo thẻ mới, không nhập lịch sử.</p><div class="button-row"><button class="button secondary" data-action="csv-template">Tải CSV mẫu</button><button class="button primary" id="choose-csv">Chọn file</button></div>`);
-  modal.querySelector('#choose-csv')!.addEventListener('click',()=>filePicker('.csv,.tsv,text/csv,text/tab-separated-values',async file=>{
-    if(file.size>10*1024*1024)throw new Error('File nhập tối đa 10 MB.');
-    const rows=parseDelimited(await file.text());showCSVPreview(rows,guessMapping(rows[0]));
+  modal.querySelector('#choose-csv')!.addEventListener('click',()=>filePicker('csv',text=>{
+    const rows=parseDelimited(text);showCSVPreview(rows,guessMapping(rows[0]));
   }));
 }
 function showCSVPreview(rows:string[][],mapping:Mapping){
@@ -115,10 +186,9 @@ function showCSVPreview(rows:string[][],mapping:Mapping){
 }
 function restore(){
   if(!requireWritable())return;
-  filePicker('.json,application/json',async file=>{
-    if(file.size>25*1024*1024)throw new Error('File sao lưu tối đa 25 MB.');
+  void filePicker('json',text=>{
     let restored:AppState;
-    try{restored=validateBackup(JSON.parse(await file.text()));}catch(e){throw new Error((e as Error).message==='Unexpected end of JSON input'?'File JSON bị thiếu hoặc chưa tải xong.':(e as Error).message);}
+    try{restored=validateBackup(JSON.parse(text.replace(/^\uFEFF/,'')),false,true);}catch(e){if(e instanceof SyntaxError)throw new Error('File JSON không hợp lệ hoặc chưa tải xong.');throw e;}
     confirmModal('Thay sổ bằng bản sao lưu?',`${restored.vocabulary.length} mục từ, ${restored.cards.length} thẻ và ${restored.reviews.length} lượt ôn sẽ thay thế toàn bộ sổ hiện tại. Hãy tải bản sao lưu hiện tại trước nếu cần giữ.`, 'Khôi phục & thay thế',async()=>{restored.revision=state.revision;if(await mutate(d=>Object.assign(d,restored))){closeModal();navigate('home');toast('Đã khôi phục sổ và lịch ôn.');}},true,'<button class="button secondary" data-action="backup">Tải backup sổ hiện tại</button>');
   });
 }
@@ -129,7 +199,7 @@ document.addEventListener('click',async e=>{
   if(target.dataset.goal){ui.goal=target.dataset.goal as FilterGoal;ui.deck='';render();return;}
   const action=target.dataset.action,id=target.dataset.id??'';
   switch(action){
-    case'close-modal':closeModal();break;
+    case'close-modal':dismissModal();break;
     case'browse-starters':document.querySelector('#starter-section')?.scrollIntoView({behavior:'smooth',block:'start'});break;
     case'start':begin();break;
     case'practice':begin('practice');break;
@@ -140,14 +210,15 @@ document.addEventListener('click',async e=>{
     case'preview-word':{const v=state.vocabulary.find(v=>v.id===id)!;openModal('Xem mục từ',`${answerBlock(v)}<p class="fine-print">Xem tại thư viện không thay đổi lịch ôn.</p><div class="modal-actions"><button class="button secondary" data-action="edit-word" data-id="${id}">Chỉnh sửa</button></div>`);break;}
     case'delete-word':{const v=state.vocabulary.find(v=>v.id===id)!;confirmModal('Xóa mục từ?',`“${v.term}” cùng thẻ và lịch sử liên quan sẽ được xóa khỏi sổ.`, 'Xóa mục từ',async()=>{if(await mutate(d=>removeVocabulary(d,id))){closeModal();toast('Đã xóa mục từ.');}},true);break;}
     case'toggle-difficult':if(await mutate(d=>{const v=d.vocabulary.find(v=>v.id===id);if(v)v.difficult=!v.difficult;}))toast(state.vocabulary.find(v=>v.id===id)?.difficult?'Đã đánh dấu từ khó.':'Đã bỏ đánh dấu từ khó.');break;
-    case'learn-preview':await mutate(d=>{if(d.session){d.session.learningPreview=false;d.session.shownAt=new Date().toISOString();}});setTimeout(()=>root.querySelector<HTMLInputElement>('#answer')?.focus(),0);break;
-    case'reveal':await mutate(d=>revealAnswer(d,''));break;
-    case'give-up':await mutate(d=>revealAnswer(d,'',true));break;
-    case'hint':await mutate(d=>{if(d.session){d.session.hinted=true;d.session.answer=root.querySelector<HTMLInputElement>('#answer')?.value??'';}});break;
-    case'rate':if(await mutate(d=>rateCard(d,Number(target.dataset.rating) as Rating))){root.querySelector<HTMLInputElement>('#answer')?.focus();}break;
-    case'undo':if(await mutate(undoReview)){ui.view='study';render();toast('Đã hoàn tác lượt gần nhất.');}break;
-    case'end-session':if(await mutate(d=>{d.session=null;d.lastUndo=null;}))navigate('home');break;
+    case'learn-preview':await mutateStudy(d=>{if(d.session){d.session.learningPreview=false;d.session.shownAt=new Date().toISOString();}});setTimeout(()=>root.querySelector<HTMLInputElement>('#answer')?.focus(),0);break;
+    case'reveal':await mutateStudy(d=>revealAnswer(d,''));break;
+    case'give-up':await mutateStudy(d=>revealAnswer(d,'',true));break;
+    case'hint':await mutateStudy(d=>{if(d.session){d.session.hinted=true;d.session.answer=root.querySelector<HTMLInputElement>('#answer')?.value??'';}});break;
+    case'rate':if(await rate(Number(target.dataset.rating) as Rating)){root.querySelector<HTMLInputElement>('#answer')?.focus();}break;
+    case'undo':if(await mutateStudy(undoReview)){ui.view='study';render();toast('Đã hoàn tác lượt gần nhất.');}break;
+    case'end-session':if(await mutateStudy(d=>{d.session=null;d.lastUndo=null;}))navigate('home');break;
     case'speak':speak(target.dataset.text??'');break;
+    case'speech-settings':void android.openSpeechSettings().catch(e=>toast(e.message));break;
     case'days':ui.days=Number(target.dataset.days);render();break;
     case'deck-manager':deckManager();break;
     case'add-deck':deckForm();break;
@@ -162,7 +233,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',async e=>{
   const form=e.target as HTMLFormElement;
-  if(form.id==='answer-form'){e.preventDefault();const value=new FormData(form).get('answer') as string;if(!value.trim()){toast('Gõ đáp án, hoặc chọn “Chưa nhớ”.');return;}await mutate(d=>revealAnswer(d,value));}
+  if(form.id==='answer-form'){e.preventDefault();const value=new FormData(form).get('answer') as string;if(!value.trim()){toast('Gõ đáp án, hoặc chọn “Chưa nhớ”.');return;}await mutateStudy(d=>revealAnswer(d,value));}
   if(form.id==='settings-form'){
     e.preventDefault();const f=new FormData(form),timezone=String(f.get('timezone')).trim();
     try{new Intl.DateTimeFormat('en',{timeZone:timezone});}catch{toast('Múi giờ không hợp lệ. Ví dụ: Asia/Bangkok.');return;}
@@ -171,32 +242,83 @@ document.addEventListener('submit',async e=>{
     if(await mutate(d=>{d.settings={timezone,newItemsPerDay:items,newCardsPerDay:cards,minutes,voice:String(f.get('voice'))};}))toast('Đã lưu nhịp học của bạn.');
   }
 });
-document.addEventListener('input',e=>{const input=e.target as HTMLInputElement;if(input.id==='search'){ui.search=input.value;render();}});
+function rate(rating:Rating){
+  trackStudyTime();
+  return mutateStudy(d=>rateCard(d,rating,new Date(),isAndroid?studiedMs:undefined));
+}
+
+document.addEventListener('input',e=>{
+  const input=e.target as HTMLInputElement;
+  if(input.id==='search'){ui.search=input.value;render();}
+  if(!isAndroid)return;
+  if(input.closest('#word-form,#deck-form'))modalEdited=true;
+  if(input.id==='answer'&&state.session&&!state.session.revealed){
+    pendingDraft={attemptId:state.session.attemptId,answer:input.value};
+    clearTimeout(draftTimer);
+    draftTimer=setTimeout(()=>void flushDraft(),550);
+  }
+});
 document.addEventListener('change',e=>{const input=e.target as HTMLSelectElement;const key=({'deck-filter':'deck','tag-filter':'tag','status-filter':'status'} as const)[input.id as 'deck-filter'];if(key){ui[key]=input.value;render();}});
 document.addEventListener('keydown',e=>{
   if(modal.open||ui.view!=='study'||!state.session||state.session.learningPreview||['INPUT','TEXTAREA','SELECT'].includes((e.target as Element).tagName)||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
-  if(e.code==='Space'&&!state.session.revealed&&(e.target as Element).tagName!=='BUTTON'){e.preventDefault();const card=state.cards.find(c=>c.id===state.session?.cardId);if(card?.kind!=='typing')void mutate(d=>revealAnswer(d,''));}
-  if(state.session.revealed&&['1','2','3','4'].includes(e.key)){e.preventDefault();void mutate(d=>rateCard(d,Number(e.key) as Rating));}
+  if(e.code==='Space'&&!state.session.revealed&&(e.target as Element).tagName!=='BUTTON'){e.preventDefault();const card=state.cards.find(c=>c.id===state.session?.cardId);if(card?.kind!=='typing')void mutateStudy(d=>revealAnswer(d,''));}
+  if(state.session.revealed&&['1','2','3','4'].includes(e.key)){e.preventDefault();void rate(Number(e.key) as Rating);}
 });
-modal.addEventListener('click',e=>{if(e.target===modal){const rect=modal.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)closeModal();}});
+modal.addEventListener('click',e=>{if(e.target===modal){const rect=modal.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)dismissModal();}});
+modal.addEventListener('cancel',e=>{e.preventDefault();dismissModal();});
 window.addEventListener('hashchange',()=>{const view=location.hash.slice(1);if(viewNames.includes(view)){ui.view=view as View;render();}});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
-async function refresh(){if(busy)return;try{const latest=await loadState(db);if(latest.revision!==state.revision){state=validateBackup(latest,true);render();}}catch(e){toast((e as Error).message);}}
+async function refresh(){if(busy||!store)return;try{const latest=await store.load();if(latest.revision!==state.revision){state=validateBackup(latest,true);render();}}catch(e){toast((e as Error).message);}}
 channel?.addEventListener('message',()=>void refresh());
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void refresh();});
-setInterval(()=>{if(ui.view==='study'&&state.session&&!state.session.cardId&&!busy&&!modal.open&&!ui.readOnly&&queue(state,new Date(),state.session.goal).cards.length)void mutate(d=>selectNext(d));},15000);
+document.addEventListener('visibilitychange',()=>{if(!isAndroid&&document.visibilityState==='visible')void refresh();});
+function advanceWaitingCard(){
+  if(active&&ui.view==='study'&&state.session&&!state.session.cardId&&!busy&&!modal.open&&!ui.readOnly&&queue(state,new Date(),state.session.goal).cards.length)void mutateStudy(d=>selectNext(d));
+}
+setInterval(advanceWaitingCard,15000);
+
+async function updateAndroidVoices(){
+  await readVoices();
+  const select=root.querySelector<HTMLSelectElement>('[name=voice]');
+  if(!select)return;
+  const voiceNotice=root.querySelector<HTMLElement>('#voice-notice');
+  if(voiceNotice)voiceNotice.hidden=ui.voices.length>0;
+  const current=select.value;
+  const options=ui.voices.map(v=>new Option(`${v.name} (${v.lang})${v.localService?' · cục bộ':''}`,v.voiceURI));
+  select.replaceChildren(new Option('Tự chọn · ưu tiên giọng cục bộ',''),...options);
+  select.value=options.some(option=>option.value===current)?current:
+    options.some(option=>option.value===state.settings.voice)?state.settings.voice:'';
+}
+
+function onAndroidActive(next:boolean){
+  active=next;trackStudyTime();
+  if(!active){stopSpeech();void flushDraft();return;}
+  if(ui.view==='home'&&!modal.open)render();
+  advanceWaitingCard();
+  void updateAndroidVoices().catch(()=>{});
+}
+
+function onAndroidBack(){
+  if(busy)return;
+  if(modal.open){dismissModal();return;}
+  const previous=viewHistory.pop();
+  if(previous||ui.view!=='home'){navigate(previous??'home',false);return;}
+  void flushDraft();
+  void minimizeAndroid().catch(e=>toast(e.message));
+}
 
 async function initialize(){
   try{
-    db=await openStore();const loaded=await loadState(db);state=validateBackup(loaded,true);
-    if(navigator.locks){
+    store=isAndroid?androidStore(android):await indexedDBStore();state=validateBackup(await store.load(),true,true);
+    if(!isAndroid&&navigator.locks){
       let ready!:()=>void;const acquired=new Promise<void>(resolve=>ready=resolve);
       void navigator.locks.request('nho-tu-writer',{ifAvailable:true},async lock=>{ui.readOnly=!lock;ready();if(lock)await new Promise<void>(resolve=>window.addEventListener('pagehide',()=>resolve(),{once:true}));});
       await acquired;
     }
-    readVoices();if(typeof speechSynthesis!=='undefined')speechSynthesis.addEventListener('voiceschanged',()=>{readVoices();if(ui.view==='settings')render();});
+    if(!isAndroid){await readVoices();if(typeof speechSynthesis!=='undefined')speechSynthesis.addEventListener('voiceschanged',()=>{void readVoices();if(ui.view==='settings')render();});}
     const view=location.hash.slice(1);if(viewNames.includes(view))ui.view=view as View;
     render();
-  }catch(e){root.innerHTML=`<div class="error-screen"><h1>Chưa mở được sổ từ.</h1><p>${esc((e as Error).message)}</p><p>Thử tải lại trang hoặc dùng trình duyệt cho phép IndexedDB. Dữ liệu hiện có chưa bị thay thế.</p><button class="button secondary" id="reload">Tải lại</button><button class="button secondary" id="recover">Tải bản dữ liệu thô để phục hồi</button></div>`;document.querySelector('#reload')?.addEventListener('click',()=>location.reload());document.querySelector('#recover')?.addEventListener('click',async()=>{try{download('nho-tu-recovery.json',JSON.stringify(await loadState(db),null,2));}catch{toast('Chưa truy cập được kho dữ liệu.');}});}
+    if(isAndroid)void watchAndroid(onAndroidActive,onAndroidBack).catch(e=>toast(e.message));
+  }catch(e){root.innerHTML=`<div class="error-screen"><h1>Chưa mở được sổ từ.</h1><p>${esc((e as Error).message)}</p><p>Thử mở lại Nhớ Từ hoặc lưu bản dữ liệu thô để phục hồi.</p><button class="button secondary" id="reload">Tải lại</button><button class="button secondary" id="recover">Lưu bản dữ liệu thô để phục hồi</button><p id="recovery-status" role="status"></p></div>`;document.querySelector('#reload')?.addEventListener('click',()=>location.reload());document.querySelector('#recover')?.addEventListener('click',async()=>{const status=document.querySelector('#recovery-status')!;try{if(!store)throw new Error('Chưa truy cập được kho dữ liệu.');if(await saveDocument('nho-tu-recovery.json',await store.recoveryText(),'application/json'))status.textContent='Đã lưu dữ liệu thô.';}catch(e){status.textContent=(e as Error).message;}});}
 }
+if(isAndroid)document.documentElement.classList.add('android');
 void initialize();

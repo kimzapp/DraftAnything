@@ -1,0 +1,9 @@
+{
+  "appId": "vn.nhotu.app",
+  "appName": "Nhớ Từ",
+  "webDir": "dist",
+  "loggingBehavior": "none",
+  "server": { "hostname": "localhost", "androidScheme": "https", "errorPath": "android-webview.html" },
+  "android": { "minWebViewVersion": 98, "allowMixedContent": false },
+  "includePlugins": ["@capacitor/app"]
+}

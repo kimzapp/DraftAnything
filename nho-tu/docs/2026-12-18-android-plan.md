@@ -1,6 +1,6 @@
 # Nhớ Từ — kế hoạch bản Android
 
-Ngày lập: 18/12/2026. Trạng thái: đề xuất triển khai; chưa tạo project Android hoặc APK.
+Ngày lập 18/12/2026. Xem trạng thái triển khai và hướng dẫn build tại [ANDROID.md](../ANDROID.md).
 
 Kế hoạch sản phẩm gốc: [2026-12-14-product-plan.md](2026-12-14-product-plan.md).
 
@@ -37,7 +37,7 @@ Chọn SQLite trong vùng dữ liệu riêng của app cho Android. Web và Wind
 
 - Tách giao diện `StateStore` có `load()` và `save(next, expectedRevision)` khỏi cách mở IndexedDB; inject store theo nền tảng.
 - Android dùng cầu nối Kotlin hẹp qua Capacitor, dựa trên SQLite có sẵn của Android; không cung cấp API chạy SQL tùy ý cho giao diện.
-- Bảng ban đầu `app_state`: khóa `main`, `revision`, `schema_version`, `payload_json`. `payload_json` chứa `AppState` tương đương sổ hiện tại; đây là một dòng trong SQLite, không phải file JSON ngoài bộ nhớ dùng chung.
+- `app_state` giữ revision và phiên bản dữ liệu. `state_payload` giữ các phần của snapshot và dùng gzip cho snapshot lớn. Sau thử nghiệm sổ lớn, thêm `study_patches` để ghi từng thay đổi của buổi học, lượt ôn và hoàn tác. Thay đổi thư viện và các lần gộp định kỳ ghi lại snapshot, xóa phần thay đổi đã gộp trong cùng transaction.
 - Kiểm tra revision và cập nhật revision/payload trong cùng transaction; tuần tự hóa các lần lưu ở tầng ứng dụng. Chỉ chuyển thẻ/báo thành công sau khi transaction hoàn tất.
 - Phân biệt phiên bản database với `AppState.schemaVersion`. Giữ backup schema 1 và cấu hình scheduler hiện tại khi chưa có thay đổi dữ liệu cần migration.
 - Validate dữ liệu khi tải và khôi phục. Nếu dữ liệu lỗi, hiển thị phục hồi/xuất dữ liệu thô; không âm thầm thay bằng sổ rỗng.
@@ -132,7 +132,7 @@ ANDROID.md                           # cài đặt, build, backup và giới h�
 - Giữ applicationId và khóa ký ổn định giữa các bản để cập nhật tại chỗ; tăng `versionCode`. Android yêu cầu APK được ký để cài/cập nhật. [Ký ứng dụng](https://developer.android.com/studio/publish/app-signing).
 - Keystore và mật khẩu đặt ngoài repository và thư mục bàn giao công khai; sao lưu khóa ký riêng. Tắt WebView debugging trong release, chặn điều hướng nội bộ ra nội dung không thuộc app, kiểm tra phạm vi API native và quyền manifest.
 - Cập nhật các thông báo lưu dữ liệu/backup và giấy phép runtime. Không gọi bản build là đã thử trên điện thoại nếu mới chỉ chạy emulator.
-- Không phát hành công khai trong công việc lập kế hoạch này. Kết quả hiện tại chỉ là tài liệu; triển khai, ký APK và kiểm thử là các bước công việc kế tiếp.
+- Bàn giao APK để cài trực tiếp. Phát hành công khai thuộc giai đoạn sau.
 
 ## 7. Giai đoạn sau
 

@@ -16,3 +16,11 @@ artifacts/
 *.key
 *.p12
 *.pfx
+.android-toolchain/
+*.jks
+*.keystore
+*.clixml
+
+# Local Android IDE and compiler state
+/android/.idea/
+/android/.kotlin/

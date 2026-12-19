@@ -6,6 +6,10 @@ Sổ từ vựng IELTS / TOEIC bằng tiếng Việt: flashcard, gõ đáp án, 
 
 Bản Windows có cửa sổ riêng và không cần Node.js/terminal khi sử dụng. Bộ cài và bản portable được tạo tại `release/`. Xem **[WINDOWS.md](WINDOWS.md)** để chọn file chạy, chuyển sổ JSON từ web và tạo lại bộ cài.
 
+## App Android
+
+Project Android dùng Capacitor và SQLite, chạy offline từ APK. Xem [hướng dẫn cài, chuyển sổ và build Android](ANDROID.md).
+
 ## Chạy app
 
 Cần **Node.js 24 trở lên**. Workspace hiện đã cài dependency và tạo bản build. Bấm **`start.cmd`**, hoặc chạy trong thư mục `nho-tu`:

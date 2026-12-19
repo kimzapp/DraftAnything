@@ -17,6 +17,9 @@
     "check": "tsc --noEmit && node --check server.mjs && node --check desktop/main.cjs && node --check desktop/assets.cjs",
     "test": "node --test --experimental-test-isolation=none tests/*.test.ts",
     "test:e2e": "playwright test",
+    "android:sync": "npm run build && node scripts/android.mjs sync",
+    "build:android:debug": "npm run android:sync && node scripts/android.mjs debug",
+    "build:android": "npm run android:sync && node scripts/android.mjs release",
     "desktop:runtime": "node node_modules/electron/install.js",
     "desktop": "electron .",
     "build:windows": "npm run build && electron-builder --win --x64 --publish never && node scripts/windows-manifest.mjs",
@@ -24,9 +27,13 @@
     "test:portable": "node scripts/test-portable.mjs"
   },
   "dependencies": {
+    "@capacitor/app": "9.0.2",
+    "@capacitor/core": "9.2.0",
     "ts-fsrs": "6.0.1"
   },
   "devDependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/cli": "9.2.0",
     "@playwright/test": "1.66.0",
     "@types/node": "26.6.12",
     "electron": "45.7.0",

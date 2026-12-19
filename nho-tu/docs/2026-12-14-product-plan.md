@@ -1,6 +1,6 @@
 # Nhớ Từ — kế hoạch sản phẩm và thực hiện
 
-Kế hoạch mở rộng Android lập ngày 18/12/2026: xem [kế hoạch Android](2026-12-18-android-plan.md). Đây là kế hoạch, chưa có bản Android được triển khai.
+Kế hoạch mở rộng Android lập ngày 18/12/2026 nằm tại [kế hoạch Android](2026-12-18-android-plan.md). Xem hướng dẫn triển khai tại [ANDROID.md](../ANDROID.md).
 
 Ngày nghiên cứu và triển khai: 14/12/2026. Trạng thái: đã hoàn thành MVP P0, có bản build chạy cục bộ. Kết quả kiểm tra và giới hạn thực tế ở cuối tài liệu.
 

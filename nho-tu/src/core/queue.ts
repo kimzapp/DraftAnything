@@ -1,9 +1,9 @@
-import { dayKey, matchesGoal } from './model.ts';
+import { belongsToDay, dayKey, matchesGoal } from './model.ts';
 import type { AppState, FilterGoal, StudyCard } from './model.ts';
 
 export function queue(state: AppState, now = new Date(), goal: FilterGoal = 'all') {
   const today = dayKey(now, state.settings.timezone);
-  const todayEvents = state.reviews.filter(r => r.mode === 'scheduled' && dayKey(r.at, state.settings.timezone) === today);
+  const todayEvents = state.reviews.filter(r => r.mode === 'scheduled' && belongsToDay(r.at, now, today, state.settings.timezone));
   const newItems = new Set(todayEvents.filter(r => r.itemWasNew).map(r => r.vocabularyId));
   const newCards = new Set(todayEvents.filter(r => r.before.state === 0).map(r => r.cardId));
   const seen = new Map<string, Set<string>>();
@@ -12,8 +12,9 @@ export function queue(state: AppState, now = new Date(), goal: FilterGoal = 'all
     seen.get(r.vocabularyId)!.add(r.cardId);
   }
   const due: StudyCard[] = [], fresh: StudyCard[] = [], buried: StudyCard[] = [], waiting: StudyCard[] = [];
+  const words = new Map(state.vocabulary.map(v => [v.id, v]));
   for (const card of state.cards) {
-    const v = state.vocabulary.find(v => v.id === card.vocabularyId);
+    const v = words.get(card.vocabularyId);
     if (!v || v.suspended || !matchesGoal(state, v, goal)) continue;
     const sibling = seen.get(v.id);
     if (sibling && !sibling.has(card.id)) { buried.push(card); continue; }
@@ -41,6 +42,10 @@ export function queue(state: AppState, now = new Date(), goal: FilterGoal = 'all
 export function nextCard(state: AppState, now = new Date()): StudyCard | undefined {
   const s = state.session;
   if (!s) return;
-  if (s.mode === 'practice') return state.cards.find(c => !s.reviewedIds.includes(c.id) && state.vocabulary.some(v => v.id === c.vocabularyId && !v.suspended && matchesGoal(state,v,s.goal)));
+  if (s.mode === 'practice') {
+    const reviewed = new Set(s.reviewedIds);
+    const available = new Set(state.vocabulary.filter(v => !v.suspended && matchesGoal(state,v,s.goal)).map(v => v.id));
+    return state.cards.find(c => !reviewed.has(c.id) && available.has(c.vocabularyId));
+  }
   return queue(state, now, s.goal).cards[0];
 }

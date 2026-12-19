@@ -28,11 +28,20 @@ export interface AppState {
   decks: Deck[]; vocabulary: Vocabulary[]; cards: StudyCard[]; reviews: ReviewEvent[];
   settings: Settings; session: Session | null; lastUndo: { eventId: string; session: Session } | null;
 }
+export const stateLimits = { decks: 1000, vocabulary: 10000, cards: 20000, reviews: 100000 } as const;
 export const uid = () => crypto.randomUUID();
 export const normalize = (value: string) => value.normalize('NFC').trim().toLocaleLowerCase('en').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ');
+let dayFormatter: { timezone: string; formatter: Intl.DateTimeFormat } | undefined;
 export function dayKey(at: string | Date, timezone = 'Asia/Bangkok'): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(at));
+  if (dayFormatter?.timezone !== timezone) {
+    dayFormatter = { timezone, formatter: new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }) };
+  }
+  const parts = dayFormatter.formatter.formatToParts(at instanceof Date ? at : new Date(at));
   return ['year', 'month', 'day'].map(t => parts.find(p => p.type === t)!.value).join('-');
+}
+export function belongsToDay(at: string, now: Date, key: string, timezone: string): boolean {
+  // Skip distant events before formatting them. Three days also covers time-zone offset changes.
+  return Math.abs(Date.parse(at) - now.getTime()) < 3 * 86400000 && dayKey(at, timezone) === key;
 }
 export function emptyState(): AppState {
   return { schemaVersion: 1, revision: 0, scheduler: { library: 'ts-fsrs@6.0.1', model: 'FSRS-7', retention: .9 },

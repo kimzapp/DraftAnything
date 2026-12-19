@@ -1,0 +1,19 @@
+html.android .nav-item,
+html.android .button,
+html.android .rating,
+html.android .icon-button {
+  min-height: 48px;
+}
+
+html.android .icon-button {
+  min-width: 48px;
+}
+
+html.android .sidebar {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html.android dialog {
+  max-height: min(90vh, 90dvh);
+}
+

@@ -20,7 +20,7 @@ export function revealAnswer(state: AppState, answer: string, hinted=false): voi
   if (s.revealed) return;
   s.answer=answer; s.hinted=hinted; s.correct=card.kind==='typing' ? answerMatches(v,answer) : null; s.revealed=true;
 }
-export function rateCard(state: AppState, rating: Rating, now=new Date()): void {
+export function rateCard(state: AppState, rating: Rating, now=new Date(), elapsedMs?: number): void {
   const s=state.session, card=state.cards.find(c=>c.id===s?.cardId);
   if (!s || !card || !s.revealed || s.learningPreview) throw new Error('Hãy trả lời và mở đáp án trước.');
   if (![1,2,3,4].includes(rating)) throw new Error('Mức đánh giá không hợp lệ.');
@@ -30,7 +30,7 @@ export function rateCard(state: AppState, rating: Rating, now=new Date()): void 
   const before=structuredClone(card.schedule), after=s.mode==='scheduled' ? scheduleReview(before,rating,now) : structuredClone(before);
   const itemWasNew=!state.reviews.some(r=>r.vocabularyId===card.vocabularyId && r.mode==='scheduled');
   state.lastUndo={eventId:id,session:structuredClone(s)};
-  state.reviews.push({id,cardId:card.id,vocabularyId:card.vocabularyId,at:now.toISOString(),rating,mode:s.mode,kind:card.kind,hinted:s.hinted,elapsedMs:Math.max(0,now.getTime()-Date.parse(s.shownAt)),before,after,itemWasNew});
+  state.reviews.push({id,cardId:card.id,vocabularyId:card.vocabularyId,at:now.toISOString(),rating,mode:s.mode,kind:card.kind,hinted:s.hinted,elapsedMs:Math.max(0,Math.round(elapsedMs??(now.getTime()-Date.parse(s.shownAt)))),before,after,itemWasNew});
   card.schedule=after; s.reviewedIds.push(card.id); selectNext(state,now);
 }
 export function undoReview(state: AppState): void {

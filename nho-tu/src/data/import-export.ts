@@ -1,4 +1,4 @@
-import { emptyState, uid, duplicateKey } from '../core/model.ts';
+import { emptyState, uid, duplicateKey, stateLimits } from '../core/model.ts';
 import type { AppState, Vocabulary, Schedule, Goal } from '../core/model.ts';
 import { validateVocabulary, upsertVocabulary } from '../core/vocabulary.ts';
 import { hydrate, engine } from '../core/scheduler.ts';
@@ -8,20 +8,20 @@ const record=(x:unknown): x is Record<string,unknown>=>typeof x==='object'&&x!==
 const str=(x:unknown,max=10000):x is string=>typeof x==='string'&&x.length<=max;
 const date=(x:unknown):x is string=>str(x,40)&&Number.isFinite(Date.parse(x));
 const integer=(x:unknown,min=0,max=1000000):x is number=>typeof x==='number'&&Number.isInteger(x)&&x>=min&&x<=max;
-function validateSchedule(s:unknown):asserts s is Schedule {
+function validateSchedule(s:unknown, checkScheduler=true):asserts s is Schedule {
   if(!record(s)||!date(s.due)||!date(s.dueAt)||s.due!==s.dueAt||!integer(s.state,0,3)||!str(s.cardId,200))fail();
   for(const k of ['stability','stabilityFast','difficulty','scheduledDays'])if(typeof s[k]!=='number'||!Number.isFinite(s[k])||(s[k] as number)<0)fail();
   if((s.difficulty as number)>10||!integer(s.reps)||!integer(s.lapses)||!integer(s.learningStep,0,100)||!['new','learning','review','relearning'].includes(String(s.scheduleStatus)))fail();
   if(s.lastReviewAt!==null&&!date(s.lastReviewAt))fail();
   if(s.scheduleStatus!==['new','learning','review','relearning'][s.state as number])fail();
-  try{engine.preview({card:hydrate(s as Schedule),now:new Date(s.due as string)});}catch{fail();}
+  if(checkScheduler)try{engine.preview({card:hydrate(s as Schedule),now:new Date(s.due as string)});}catch{fail();}
 }
-export function validateBackup(raw:unknown,preserveUndo=false):AppState {
+export function validateBackup(raw:unknown,preserveUndo=false,ownsSnapshot=false):AppState {
   if(!record(raw))fail();
   if(raw.schemaVersion!==1)throw new Error('Phiên bản file chưa được hỗ trợ. Cần schemaVersion = 1; không tự hạ phiên bản.');
-  const s=structuredClone(raw) as unknown as AppState;
+  const s=(ownsSnapshot?raw:structuredClone(raw)) as unknown as AppState;
   if(!integer(s.revision)||!record(s.scheduler)||s.scheduler.library!=='ts-fsrs@6.0.1'||s.scheduler.model!=='FSRS-7'||s.scheduler.retention!==.9)throw new Error('Cấu hình scheduler không tương thích với bản app này.');
-  if(!Array.isArray(s.decks)||!Array.isArray(s.vocabulary)||!Array.isArray(s.cards)||!Array.isArray(s.reviews)||s.vocabulary.length>10000||s.reviews.length>100000||s.cards.length>20000||s.decks.length>1000)fail();
+  for(const key of ['decks','vocabulary','cards','reviews'] as const)if(!Array.isArray(s[key])||s[key].length>stateLimits[key])fail();
   if(!record(s.settings)||!integer(s.settings.newItemsPerDay,0,100)||!integer(s.settings.newCardsPerDay,0,200)||![5,10,15].includes(s.settings.minutes)||!str(s.settings.voice,300)||!str(s.settings.timezone,100))fail();
   try{new Intl.DateTimeFormat('en',{timeZone:s.settings.timezone});}catch{fail();}
   function unique(rows:{id:string}[]){const ids=new Set<string>();for(const r of rows){if(!record(r)||!str(r.id,200)||!r.id||ids.has(r.id))fail();ids.add(r.id);}}
@@ -35,21 +35,35 @@ export function validateBackup(raw:unknown,preserveUndo=false):AppState {
     if(!Array.isArray(v.tags)||!v.tags.every(t=>str(t,100))||!Array.isArray(v.alternatives)||!v.alternatives.every(t=>str(t,200))||!integer(v.revision,1)||!date(v.createdAt)||typeof v.difficult!=='boolean'||typeof v.suspended!=='boolean')fail();
     validateVocabulary(v,s);
   }
-  for(const c of s.cards){if(!s.vocabulary.some(v=>v.id===c.vocabularyId)||!['typing','flip','recognition'].includes(c.kind))fail();validateSchedule(c.schedule);}
-  for(const v of s.vocabulary){const cards=s.cards.filter(c=>c.vocabularyId===v.id);if(cards.length<1||cards.length>2||cards.filter(c=>c.kind!=='recognition').length!==1)fail();}
+  const cardsByWord=new Map(s.vocabulary.map(v=>[v.id,{count:0,primary:0}]));
+  const cardsById=new Map(s.cards.map(c=>[c.id,c]));
+  for(const c of s.cards){
+    const count=cardsByWord.get(c.vocabularyId);
+    if(!count||!['typing','flip','recognition'].includes(c.kind))fail();
+    count.count++;
+    if(c.kind!=='recognition')count.primary++;
+    validateSchedule(c.schedule);
+  }
+  for(const {count,primary} of cardsByWord.values())if(count<1||count>2||primary!==1)fail();
   for(const r of s.reviews){
-    const c=s.cards.find(c=>c.id===r.cardId);
+    const c=cardsById.get(r.cardId);
     if(!c||c.vocabularyId!==r.vocabularyId||!date(r.at)||!integer(r.rating,1,4)||!['scheduled','practice'].includes(r.mode)||!['typing','flip','recognition'].includes(r.kind)||typeof r.hinted!=='boolean'||typeof r.itemWasNew!=='boolean'||!integer(r.elapsedMs,0,Number.MAX_SAFE_INTEGER))fail();
-    validateSchedule(r.before);validateSchedule(r.after);
+    validateSchedule(r.before,false);validateSchedule(r.after,false);
     if(r.before.cardId!==c.schedule.cardId||r.after.cardId!==c.schedule.cardId)fail();
   }
   function validateSession(x:AppState['session']){
     if(x===null)return;
-    if(!record(x)||!str(x.id,200)||!str(x.attemptId,200)||!x.attemptId||!['all','IELTS','TOEIC'].includes(x.goal)||!['scheduled','practice'].includes(x.mode)||![5,10,15].includes(x.minutes)||!date(x.startedAt)||!date(x.shownAt)||!Array.isArray(x.reviewedIds)||!x.reviewedIds.every(id=>s.cards.some(c=>c.id===id))||!str(x.answer)||typeof x.revealed!=='boolean'||typeof x.hinted!=='boolean'||typeof x.learningPreview!=='boolean'||![true,false,null].includes(x.correct)||(x.cardId!==null&&!s.cards.some(c=>c.id===x.cardId)))fail();
+    if(!record(x)||!str(x.id,200)||!str(x.attemptId,200)||!x.attemptId||!['all','IELTS','TOEIC'].includes(x.goal)||!['scheduled','practice'].includes(x.mode)||![5,10,15].includes(x.minutes)||!date(x.startedAt)||!date(x.shownAt)||!Array.isArray(x.reviewedIds)||!x.reviewedIds.every(id=>cardsById.has(id))||!str(x.answer)||typeof x.revealed!=='boolean'||typeof x.hinted!=='boolean'||typeof x.learningPreview!=='boolean'||![true,false,null].includes(x.correct)||(x.cardId!==null&&!cardsById.has(x.cardId)))fail();
   }
   validateSession(s.session);
   // Undo is a local convenience. A restore starts a new undo boundary.
-  if(preserveUndo&&s.lastUndo!==null){if(!record(s.lastUndo)||!str(s.lastUndo.eventId,250)||!s.reviews.some(r=>r.id===s.lastUndo!.eventId)||!s.lastUndo.session)fail();validateSession(s.lastUndo.session);}
+  if(preserveUndo&&s.lastUndo!==null){
+    if(!record(s.lastUndo)||!str(s.lastUndo.eventId,250)||!s.lastUndo.session)fail();
+    const last=s.reviews.find(r=>r.id===s.lastUndo!.eventId);
+    if(!last)fail();
+    validateSchedule(last.before);
+    validateSession(s.lastUndo.session);
+  }
   if(!preserveUndo)s.lastUndo=null;
   return s;
 }
