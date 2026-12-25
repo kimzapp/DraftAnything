@@ -14,7 +14,7 @@
     "dev": "vite --host 127.0.0.1 --port 4174 --strictPort",
     "build": "tsc --noEmit && node scripts/notices.mjs && vite build",
     "start": "node server.mjs",
-    "check": "tsc --noEmit && node --check server.mjs && node --check desktop/main.cjs && node --check desktop/assets.cjs",
+    "check": "tsc --noEmit && node --check server.mjs && node --check desktop/main.cjs && node --check desktop/preload.cjs && node --check desktop/reminders.cjs && node --check desktop/assets.cjs",
     "test": "node --test --experimental-test-isolation=none tests/*.test.ts",
     "test:e2e": "playwright test",
     "android:sync": "npm run build && node scripts/android.mjs sync",

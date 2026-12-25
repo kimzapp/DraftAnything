@@ -12,8 +12,8 @@ await mkdir(path.join(project, 'artifacts/windows'), { recursive: true });
 const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
 let desktop;
 const errors = [], checks = [];
-async function launch() {
-  const app = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`, '--nho-tu-test'], env, cwd: project, timeout: 40000 });
+async function launch(flags = ['--nho-tu-test']) {
+  const app = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`, ...flags], env, cwd: project, timeout: 40000 });
   const page = await app.firstWindow();
   page.on('pageerror', error => errors.push(error.message));
   await expect(page.getByRole('heading', { name: 'Từng chút mỗi ngày. Nhớ lâu, dùng được.' })).toBeVisible();
@@ -67,6 +67,49 @@ try {
   await page.evaluate(()=>window.open('https://example.com'));
   await expect.poll(async()=>desktop.windows().length).toBe(1);
   checks.push('External popups are refused.');
+  // Record notifications instead of showing them.
+  const recordNotifications = () => desktop.evaluate(({Notification}) => {
+    globalThis.shownNotifications = [];
+    Notification.prototype.show = function () { globalThis.shownNotifications.push(this); };
+  });
+  const notifications = () => desktop.evaluate(() => globalThis.shownNotifications.map(n => ({ title: n.title, body: n.body })));
+  await recordNotifications();
+  await expect(page.getByRole('button',{name:'Xóa giờ nhắc 20:00'})).toBeVisible();
+  await expect(page.getByRole('checkbox',{name:'Khởi động cùng Windows'})).toBeDisabled();
+  await expect(page.getByRole('checkbox',{name:'Tiếp tục chạy khi đóng cửa sổ'})).toBeChecked();
+  const soon = new Date(Date.now() + 75_000);
+  const studyTime = [soon.getHours(), soon.getMinutes()].map(n => String(n).padStart(2, '0')).join(':');
+  await page.getByLabel('Mục từ mới tối đa / ngày').fill('7');
+  await page.getByLabel('Thêm giờ theo đồng hồ máy').fill(studyTime);
+  await page.getByRole('button',{name:'Thêm giờ',exact:true}).click();
+  await expect(page.getByRole('button',{name:`Xóa giờ nhắc ${studyTime}`})).toBeVisible();
+  await expect(page.getByLabel('Mục từ mới tối đa / ngày')).toHaveValue('7');
+  const scheduled = async () => (await notifications()).filter(n => n.title === 'Nhớ Từ · Đến giờ học từ');
+  await expect.poll(async () => (await scheduled()).length, { timeout: 150_000, intervals: [1000] }).toBe(1);
+  assert.ok(Date.now() >= new Date(soon).setSeconds(0, 0));
+  const [reminder] = await scheduled();
+  assert.match(reminder.body, /^Hôm nay còn 4 từ mới( và 1 thẻ cần ôn)?\.$/);
+  checks.push(`Study-time reminder fired at ${studyTime}: ${reminder.body}`);
+  await page.getByRole('button',{name:'Hôm nay',exact:true}).click();
+  await desktop.evaluate(() => globalThis.shownNotifications.find(n => n.title === 'Nhớ Từ · Đến giờ học từ').emit('click'));
+  await expect(page.getByRole('heading',{name:'agenda',exact:true})).toBeVisible();
+  checks.push('Clicking the reminder opens the study view.');
+  await desktop.close(); desktop = null;
+  // Real window behaviour. A custom profile never registers a Windows startup entry.
+  current = await launch(['--nho-tu-background']); desktop = current.app; page = current.page;
+  await recordNotifications();
+  const windows = () => desktop.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().map(w => w.isVisible()));
+  assert.deepEqual(await windows(), [false]);
+  await desktop.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].show());
+  await desktop.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].close());
+  await expect.poll(windows).toEqual([false]);
+  await desktop.evaluate(({app}) => app.emit('second-instance', {}, ['NhoTu.exe', '--nho-tu-background']));
+  assert.deepEqual(await windows(), [false]);
+  await desktop.evaluate(({app}) => app.emit('second-instance', {}, ['NhoTu.exe']));
+  await expect.poll(windows).toEqual([true]);
+  await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+  await expect(page.getByRole('button',{name:`Xóa giờ nhắc ${studyTime}`})).toBeVisible();
+  checks.push('Background launch stays hidden, closing hides to tray, a normal second launch shows the window, study times persist.');
   await page.screenshot({path:path.join(project,'artifacts/windows/settings.png'),fullPage:true});
   assert.deepEqual(errors,[]);
   const report={executablePath,profile,checks,errors,passed:checks.length};

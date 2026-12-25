@@ -9,6 +9,22 @@ App Windows 64-bit có cửa sổ và icon riêng. Người dùng không cần c
 
 Hai bản dùng chung sổ học trên cùng tài khoản Windows. Để chuyển sang máy hoặc tài khoản khác, dùng JSON. Đóng app đang chạy trước khi đổi bản. Mở app lần nữa sẽ đưa cửa sổ hiện tại lên trước.
 
+## Chạy nền và nhắc ôn
+
+Sau khi cài, **Khởi động cùng Windows** và **Tiếp tục chạy khi đóng cửa sổ** được bật sẵn. Đổi trong **Cài đặt → Chạy nền và nhắc ôn**.
+
+- App mở ẩn sau khi đăng nhập Windows. Nút **X** thu app xuống biểu tượng ở khu vực thông báo; lần đầu sẽ có thông báo cho biết app vẫn đang chạy. Nhấn biểu tượng để mở lại.
+- Chọn **Thoát Nhớ Từ** trong menu biểu tượng để đóng hẳn. Khi app đã thoát, không có lời nhắc nào.
+- Tắt Nhớ Từ trong **Startup Apps** của Windows thì công tắc trong app cũng chuyển sang tắt, và app không tự bật lại.
+
+**Giờ nhắc học:** mặc định 20:00, đặt tối đa 6 giờ mỗi ngày theo đồng hồ máy. Đến giờ, app báo số từ mới còn lại trong ngày và số thẻ cần ôn; không còn gì thì không báo. Nếu máy đang tắt hoặc ngủ vào giờ hẹn, app báo bù một lần khi chạy lại trong cùng ngày. Xóa hết giờ để tắt loại nhắc này.
+
+**Thẻ đến hạn:** ngoài giờ hẹn, thẻ vừa đến hạn ôn được gộp thành một thông báo, tối đa mỗi 15 phút, khi bạn không đang dùng cửa sổ app.
+
+Bấm thông báo để mở **Học & ôn**. Có thể tạm dừng một giờ, tạm dừng đến giờ nhắc đầu tiên của ngày mai, hoặc tắt hẳn thông báo. Windows có thể ẩn thông báo theo cài đặt thông báo hoặc chế độ Không làm phiền.
+
+Cài đè bản mới giữ nguyên thiết lập khởi động. Gỡ bản Setup sẽ xóa mục tự khởi động của Nhớ Từ. Bản portable chạy nền và nhắc được sau khi mở thủ công nhưng không đăng ký khởi động cùng Windows; khả năng hiện thông báo của bản portable tùy máy.
+
 File tự build chưa có chữ ký số của nhà phát hành. Windows có thể hiện trạng thái nhà phát hành chưa xác định. Bản build này chưa được đưa lên Microsoft Store và chưa có tự cập nhật.
 
 ## Chuyển sổ từ bản web

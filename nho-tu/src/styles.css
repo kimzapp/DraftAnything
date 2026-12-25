@@ -14,3 +14,4 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:0;color:var(--gre
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;scroll-behavior:auto!important;animation:none!important}}
 
 .word-definition,.word-collocation{white-space:pre-wrap;overflow-wrap:anywhere}
+#desktop-settings{max-width:1000px;margin-bottom:25px}#desktop-settings .checkbox-label{flex-direction:row;align-items:center;gap:9px}#desktop-settings h3{font-size:14px;margin:8px 0 0}.time-list{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}.time-list li{display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:2px 4px 2px 12px;font-size:13px;font-variant-numeric:tabular-nums}.time-list .icon{width:14px;height:14px}.time-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.time-form label{flex:0 1 220px}.time-form .button{align-self:flex-end}

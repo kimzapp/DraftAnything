@@ -13,7 +13,7 @@ import { pickDocument, saveDocument } from './platform/documents.ts';
 import { addStarter, starterDecks, starterVocabulary } from './data/starter-decks.ts';
 import { backupText, validateBackup, vocabularyCSV, parseDelimited, guessMapping, prepareImport, commitImport } from './data/import-export.ts';
 import type { Mapping } from './data/import-export.ts';
-import { shell, answerBlock } from './ui/views.ts';
+import { shell, answerBlock, desktopReminderSettings, maxStudyTimes } from './ui/views.ts';
 import type { UIState, View } from './ui/views.ts';
 import { esc, icon, timeLabel } from './ui/helpers.ts';
 
@@ -28,6 +28,39 @@ let draftTimer:ReturnType<typeof setTimeout>|undefined;
 let writingDraft:Promise<void>|undefined;
 let pendingDraft:{attemptId:string;answer:string}|undefined;
 let timedAttempt:string|undefined, activeSince:number|undefined, studiedMs=0;
+const desktopBridge=location.protocol==='nho-tu:'?window.nhoTuDesktop:undefined;
+function publishSchedule(){
+  if(!desktopBridge)return;
+  const current=queue(state,new Date());
+  const nextDue=current.waiting.reduce<number|null>((soonest,card)=>{
+    const due=Date.parse(card.schedule.due);
+    return soonest===null||due<soonest?due:soonest;
+  },null);
+  desktopBridge.publishSchedule({due:current.due.map(card=>({id:card.id,due:card.schedule.due})),newCount:current.available.length,nextDue});
+}
+// Redraws only this panel so half-typed values elsewhere on the page survive.
+function renderDesktopPanel(){
+  const panel=root.querySelector('#desktop-settings');
+  if(!panel||!ui.desktop)return;
+  const typed=panel.querySelector<HTMLInputElement>('#study-time')?.value;
+  panel.outerHTML=desktopReminderSettings(ui.desktop);
+  const input=root.querySelector<HTMLInputElement>('#study-time');
+  if(input&&typed)input.value=typed;
+}
+async function updateDesktopSettings(changes:DesktopChanges){
+  if(!desktopBridge)return;
+  try{ui.desktop=await desktopBridge.updateSettings(changes);}
+  catch(error){toast((error as Error).message);try{ui.desktop=await desktopBridge.getSettings();}catch{}}
+  renderDesktopPanel();
+}
+async function addStudyTime(time:string){
+  const times=ui.desktop?.studyTimes;
+  if(!times)return;
+  if(!time){toast('Chọn giờ nhắc trước.');return;}
+  if(times.includes(time)){toast('Giờ này đã có trong danh sách.');return;}
+  if(times.length>=maxStudyTimes){toast(`Đặt tối đa ${maxStudyTimes} giờ nhắc.`);return;}
+  await updateDesktopSettings({studyTimes:[...times,time]});
+}
 function trackStudyTime(){
   if(!isAndroid)return;
   const now=performance.now(), session=state.session;
@@ -87,7 +120,7 @@ async function mutate(action:(draft:AppState)=>void,studyOnly=false):Promise<boo
     }
     state=await (studyOnly&&store.saveStudy?store.saveStudy(draft,state):store.save(draft,state.revision));
     if(attempt!==state.session?.attemptId)stopSpeech();
-    trackStudyTime();channel?.postMessage('changed');render();return true;
+    trackStudyTime();channel?.postMessage('changed');publishSchedule();render();return true;
   }
   catch(e){toast((e as Error).message);return false;}
   finally{busy=false;if(pendingDraft)void flushDraft();}
@@ -199,6 +232,10 @@ document.addEventListener('click',async e=>{
   if(target.dataset.goal){ui.goal=target.dataset.goal as FilterGoal;ui.deck='';render();return;}
   const action=target.dataset.action,id=target.dataset.id??'';
   switch(action){
+    case'pause-reminders':await updateDesktopSettings({pausedUntil:new Date(Date.now()+60*60*1000).toISOString()});break;
+    case'pause-reminders-tomorrow':await updateDesktopSettings({pauseUntilTomorrow:true});break;
+    case'remove-study-time':await updateDesktopSettings({studyTimes:ui.desktop?.studyTimes.filter(time=>time!==target.dataset.time)??[]});break;
+    case'resume-reminders':await updateDesktopSettings({pausedUntil:null,remindersEnabled:true});break;
     case'close-modal':dismissModal();break;
     case'browse-starters':document.querySelector('#starter-section')?.scrollIntoView({behavior:'smooth',block:'start'});break;
     case'start':begin();break;
@@ -233,6 +270,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',async e=>{
   const form=e.target as HTMLFormElement;
+  if(form.id==='study-time-form'){e.preventDefault();await addStudyTime(String(new FormData(form).get('studyTime')??''));}
   if(form.id==='answer-form'){e.preventDefault();const value=new FormData(form).get('answer') as string;if(!value.trim()){toast('Gõ đáp án, hoặc chọn “Chưa nhớ”.');return;}await mutateStudy(d=>revealAnswer(d,value));}
   if(form.id==='settings-form'){
     e.preventDefault();const f=new FormData(form),timezone=String(f.get('timezone')).trim();
@@ -259,6 +297,12 @@ document.addEventListener('input',e=>{
   }
 });
 document.addEventListener('change',e=>{const input=e.target as HTMLSelectElement;const key=({'deck-filter':'deck','tag-filter':'tag','status-filter':'status'} as const)[input.id as 'deck-filter'];if(key){ui[key]=input.value;render();}});
+document.addEventListener('change',e=>{
+  const input=e.target as HTMLInputElement;
+  if(input.name==='openAtLogin')void updateDesktopSettings({openAtLogin:input.checked});
+  if(input.name==='runInBackground')void updateDesktopSettings({runInBackground:input.checked});
+  if(input.name==='remindersEnabled')void updateDesktopSettings({remindersEnabled:input.checked});
+});
 document.addEventListener('keydown',e=>{
   if(modal.open||ui.view!=='study'||!state.session||state.session.learningPreview||['INPUT','TEXTAREA','SELECT'].includes((e.target as Element).tagName)||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
   if(e.code==='Space'&&!state.session.revealed&&(e.target as Element).tagName!=='BUTTON'){e.preventDefault();const card=state.cards.find(c=>c.id===state.session?.cardId);if(card?.kind!=='typing')void mutateStudy(d=>revealAnswer(d,''));}
@@ -268,7 +312,7 @@ modal.addEventListener('click',e=>{if(e.target===modal){const rect=modal.getBoun
 modal.addEventListener('cancel',e=>{e.preventDefault();dismissModal();});
 window.addEventListener('hashchange',()=>{const view=location.hash.slice(1);if(viewNames.includes(view)){ui.view=view as View;render();}});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
-async function refresh(){if(busy||!store)return;try{const latest=await store.load();if(latest.revision!==state.revision){state=validateBackup(latest,true);render();}}catch(e){toast((e as Error).message);}}
+async function refresh(){if(busy||!store)return;try{const latest=await store.load();if(latest.revision!==state.revision){state=validateBackup(latest,true);render();}publishSchedule();}catch(e){toast((e as Error).message);}}
 channel?.addEventListener('message',()=>void refresh());
 document.addEventListener('visibilitychange',()=>{if(!isAndroid&&document.visibilityState==='visible')void refresh();});
 function advanceWaitingCard(){
@@ -315,8 +359,14 @@ async function initialize(){
       await acquired;
     }
     if(!isAndroid){await readVoices();if(typeof speechSynthesis!=='undefined')speechSynthesis.addEventListener('voiceschanged',()=>{void readVoices();if(ui.view==='settings')render();});}
+    if(desktopBridge){
+      ui.desktop=await desktopBridge.getSettings();
+      desktopBridge.onRefreshSchedule(publishSchedule);
+      desktopBridge.onOpenStudy(()=>navigate('study'));
+      desktopBridge.onSettingsChanged(settings=>{if(JSON.stringify(settings)===JSON.stringify(ui.desktop))return;ui.desktop=settings;renderDesktopPanel();});
+    }
     const view=location.hash.slice(1);if(viewNames.includes(view))ui.view=view as View;
-    render();
+    render();publishSchedule();
     if(isAndroid)void watchAndroid(onAndroidActive,onAndroidBack).catch(e=>toast(e.message));
   }catch(e){root.innerHTML=`<div class="error-screen"><h1>Chưa mở được sổ từ.</h1><p>${esc((e as Error).message)}</p><p>Thử mở lại Nhớ Từ hoặc lưu bản dữ liệu thô để phục hồi.</p><button class="button secondary" id="reload">Tải lại</button><button class="button secondary" id="recover">Lưu bản dữ liệu thô để phục hồi</button><p id="recovery-status" role="status"></p></div>`;document.querySelector('#reload')?.addEventListener('click',()=>location.reload());document.querySelector('#recover')?.addEventListener('click',async()=>{const status=document.querySelector('#recovery-status')!;try{if(!store)throw new Error('Chưa truy cập được kho dữ liệu.');if(await saveDocument('nho-tu-recovery.json',await store.recoveryText(),'application/json'))status.textContent='Đã lưu dữ liệu thô.';}catch(e){status.textContent=(e as Error).message;}});}
 }

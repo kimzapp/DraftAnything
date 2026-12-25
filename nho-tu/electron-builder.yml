@@ -9,6 +9,7 @@ files:
   - dist/**/*
   - desktop/**/*
   - build/icon.ico
+  - build/icon.png
   - package.json
 asar: true
 npmRebuild: false
@@ -21,6 +22,7 @@ win:
     - target: portable
       arch: [x64]
 nsis:
+  include: build/installer.nsh
   artifactName: NhoTu-Setup-${version}-${arch}.${ext}
   oneClick: false
   perMachine: false
