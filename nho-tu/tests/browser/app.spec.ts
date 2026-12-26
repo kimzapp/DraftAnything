@@ -142,3 +142,27 @@ test('settings, editing a flip card, keyboard ratings, practice and unavailable 
   const data=await exportData(page);expect(data.reviews).toHaveLength(1);expect(data.reviews[0].mode).toBe('practice');expect(data.cards.every((c:{schedule:{state:number}})=>c.schedule.state===0)).toBeTruthy();
   await page.getByRole('button',{name:'Tiến độ',exact:true}).click();await expect(page.getByRole('heading',{name:'Tiến bộ có nhịp riêng.'})).toBeVisible();await page.screenshot({path:'artifacts/progress-desktop.png',fullPage:true});
 });
+
+// Georgia lacks most Vietnamese letters: Chrome mixed fonts inside words and detached accents ("tiê´p").
+test('Vietnamese text in serif areas renders in a single font, including on the flashcard front',async({page})=>{
+  const cdp=await page.context().newCDPSession(page);await cdp.send('DOM.enable');await cdp.send('CSS.enable');
+  async function expectSingleFont(selector:string){
+    await expect(page.locator(selector)).toBeVisible();
+    const {root}=await cdp.send('DOM.getDocument',{depth:0});
+    const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector});
+    const {fonts}=await cdp.send('CSS.getPlatformFontsForNode',{nodeId});
+    expect.soft(fonts.map(f=>f.familyName),`Fonts used by ${selector}`).toHaveLength(1);
+  }
+  const letters=[...'aăâeêioôơuưy'].flatMap(c=>['','\u0300','\u0301','\u0303','\u0309','\u0323'].map(tone=>(c+tone).normalize('NFC'))).join('')+'đ';
+  const meaning=`nỗ lực để tiếp cận ${letters} ${letters.toUpperCase()}`;
+  await page.goto('/');await expectSingleFont('.tip-quote');
+  await page.getByRole('button',{name:'Thư viện từ',exact:true}).click();await page.getByRole('button',{name:'Nhập CSV / TSV'}).click();
+  await page.getByLabel('Tên bộ *').fill('Tiếng Việt');await page.getByRole('button',{name:'Lưu bộ từ',exact:true}).click();
+  const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Chọn file',exact:true}).click();
+  await (await chooser).setFiles({name:'vi.csv',mimeType:'text/csv',buffer:Buffer.from(`term,meaning,example\r\naccess,"${meaning}","Access (${meaning}) matters."`)});
+  await page.getByRole('button',{name:'Nhập các dòng hợp lệ'}).click();await expect(page.locator('.word-row')).toHaveCount(1);
+  await page.locator('[data-view="study"]').click();await page.getByRole('button',{name:'Bắt đầu học',exact:true}).click();
+  await expectSingleFont('.answer-content blockquote');
+  await page.getByRole('button',{name:'Đã xem, thử nhớ từ này'}).click();
+  await expect(page.locator('.question-area h2')).toHaveText(meaning);await expectSingleFont('.question-area h2');
+});
