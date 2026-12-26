@@ -11,7 +11,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 4174 --strictPort",
+    "dev": "vite",
+    "dev:desktop": "node scripts/dev-desktop.mjs",
     "build": "tsc --noEmit && node scripts/notices.mjs && vite build",
     "start": "node server.mjs",
     "check": "tsc --noEmit && node --check server.mjs && node --check desktop/main.cjs && node --check desktop/preload.cjs && node --check desktop/reminders.cjs && node --check desktop/assets.cjs",

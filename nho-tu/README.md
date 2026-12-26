@@ -28,7 +28,14 @@ npm run build
 npm start
 ```
 
-Phát triển: `npm run dev`. Không mở trực tiếp `index.html` bằng `file://`. Đổi cổng bằng `$env:PORT=4175` trước `npm start` nếu cần, nhưng cổng khác sẽ có kho dữ liệu trình duyệt khác.
+Phát triển, không cần build hoặc cài lại app:
+
+```powershell
+npm run dev          # giao diện trong trình duyệt: http://127.0.0.1:4175
+npm run dev:desktop  # app Windows chạy thẳng từ source
+```
+
+Cả hai tự cập nhật khi lưu file và dùng dữ liệu riêng, không đụng sổ thật. Chi tiết bản desktop trong [WINDOWS.md](WINDOWS.md). Không mở trực tiếp `index.html` bằng `file://`. Đổi cổng bằng `$env:PORT=4175` trước `npm start` nếu cần, nhưng cổng khác sẽ có kho dữ liệu trình duyệt khác.
 
 ## Buổi học đầu tiên
 

@@ -60,10 +60,13 @@ Kết quả tại `release/`. Icon nhiều kích thước đã có trong `build/
 Để chạy vỏ desktop khi phát triển:
 
 ```powershell
-npm run build
-npm run desktop:runtime
-npm run desktop
+npm run desktop:runtime   # chỉ cần lần đầu
+npm run dev:desktop
 ```
+
+Cửa sổ có tiêu đề **[DEV] Nhớ Từ**, chạy song song được với app đã cài. Sửa `src/` thì giao diện tự tải lại; sửa `desktop/` thì app tự khởi động lại. F12 mở DevTools, Ctrl+C trong terminal để dừng. Đóng cửa sổ chỉ ẩn app xuống khay như bản thật.
+
+Dữ liệu test nằm ở `.desktop-test/dev`; dừng app rồi xóa thư mục này để thử lại từ sổ trống. `npm run desktop` thì khác: lệnh này dùng chung dữ liệu với app đã cài, nên tránh dùng để test.
 
 Để kiểm tra bản đã đóng gói:
 
