@@ -1,0 +1,25 @@
+# docker compose run --rm h3 batch jobs/example.yaml
+# docker compose up          (giao diện tại http://localhost:8188)
+services:
+  h3:
+    build: .
+    image: ${H3_IMAGE:-h3-video}
+    environment:
+      LISTEN: 0.0.0.0          # trong container; bên ngoài chỉ mở cho localhost
+      PORT: 8188
+      DATA_DIR: /workspace/h3-data
+      MODEL_PROFILE: ${MODEL_PROFILE:-24gb}
+      HF_TOKEN: ${HF_TOKEN:-}
+      COMFY_ARGS: ${COMFY_ARGS:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_PREFIX: ${S3_PREFIX:-h3-video}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      AWS_REGION: ${AWS_REGION:-auto}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    ports: ["127.0.0.1:8188:8188"]
+    volumes:
+      - ./data:/workspace/h3-data
+      - ./jobs:/app/jobs:ro
+    init: true
+    gpus: all

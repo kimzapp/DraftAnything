@@ -1,0 +1,7 @@
+# Giữ LF để script chạy được trên Linux dù commit từ Windows
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.mp4 binary

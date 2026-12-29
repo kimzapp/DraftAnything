@@ -1,0 +1,35 @@
+{
+  "comfyui": {
+    "repo": "https://github.com/comfyanonymous/ComfyUI",
+    "tag": "v0.50.0",
+    "commit": "908b255d84823bcd8449ce149bdd1ef3706a6490"
+  },
+  "weights": {
+    "repo": "Comfy-Org/MiniMax-H3",
+    "revision": "4b53a35191437de05370da548e59aeabe2a5a09a"
+  },
+  "common": {
+    "audio_vae": "vae/minimax_h3_audio_vae_fp32.safetensors",
+    "turbo_lora": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"
+  },
+  "profiles": {
+    "24gb": {
+      "disk_gb": 42,
+      "diffusion": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "text_encoder": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "video_vae": "vae/minimax_h3_video_vae_int8_convrot.safetensors"
+    },
+    "48gb": {
+      "disk_gb": 69,
+      "diffusion": "diffusion_models/minimax_h3_fl2va_int8_convrot.safetensors",
+      "text_encoder": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "video_vae": "vae/minimax_h3_video_vae_fp16.safetensors"
+    },
+    "80gb": {
+      "disk_gb": 126,
+      "diffusion": "diffusion_models/minimax_h3_fl2va_bf16.safetensors",
+      "text_encoder": "text_encoders/qwen3vl_32b_minimax_h3_bf16.safetensors",
+      "video_vae": "vae/minimax_h3_video_vae_fp16.safetensors"
+    }
+  }
+}

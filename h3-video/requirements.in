@@ -1,0 +1,5 @@
+# Thư viện của repo, cộng thêm vào requirements.txt của ComfyUI
+boto3
+huggingface_hub
+pyyaml
+requests

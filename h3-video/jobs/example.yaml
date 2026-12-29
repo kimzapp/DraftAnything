@@ -1,0 +1,28 @@
+# Chạy: bash run.sh batch jobs/example.yaml
+# Mỗi job cho ra output/jobs/<name>-<mã>.mp4. Đổi bất kỳ tham số nào => video mới.
+
+defaults:            # dùng chung cho mọi job, từng job có thể ghi đè
+  duration: 5        # giây, từ 4 đến 15
+  width: 1344        # bội số của 32; diện tích tối đa 1344x768 (dọc: 768x1344)
+  height: 768
+  turbo: true        # 8 bước thay vì 20: nhanh hơn, hợp để thử prompt
+
+jobs:
+  - name: ban-cong-mua
+    seed: 1
+    prompt: |
+      A cozy balcony at dusk in light rain, potted plants and a steaming cup of tea
+      on a wooden table, warm string lights, city bokeh in the background.
+      Slow push-in, shallow depth of field, realistic cinematic look.
+      Audio: soft rain, distant traffic, a faint wind chime.
+      No text, subtitles or watermarks.
+
+  # Ảnh -> video: đặt ảnh vào jobs/assets/ rồi bỏ dấu # bên dưới
+  # - name: tu-anh
+  #   first_frame: assets/anh.png
+  #   last_frame: assets/anh-cuoi.png   # không bắt buộc
+  #   prompt: The camera slowly orbits the subject of <Picture 1>.
+
+  # Tham số khác:
+  #   steps: 20               # ghi đè số bước
+  #   context_windows: true   # giảm VRAM khi video dài bị hết bộ nhớ

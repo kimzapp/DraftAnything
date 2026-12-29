@@ -1,0 +1,66 @@
+# Các mẫu cho từng kiểu video. Chạy: bash run.sh batch jobs/samples.yaml
+# Lệnh trên tạo cả 5 video. Chỉ muốn thử vài mẫu thì chép chúng sang file khác.
+# Ý nghĩa các tham số: xem jobs/example.yaml
+
+defaults:
+  duration: 5
+  width: 1344
+  height: 768
+  turbo: true
+
+jobs:
+  # Video dọc cho điện thoại
+  - name: doc-pha-ca-phe
+    width: 768
+    height: 1344
+    seed: 11
+    prompt: |
+      Vertical close-up of hot coffee dripping from a metal phin filter into a glass
+      with condensed milk, on a small wooden table by a sunlit window.
+      Static camera, shallow depth of field, steam catching the morning light.
+      Audio: slow dripping, quiet street ambience.
+      No text, subtitles or watermarks.
+
+  # Chuyển động nhanh, máy quay bám theo
+  - name: chuyen-dong-cho-chay
+    seed: 21
+    prompt: |
+      A golden retriever sprints along a wet beach at sunrise, splashing through
+      shallow waves. Low tracking shot moving alongside the dog, natural motion blur,
+      realistic look, warm backlight.
+      Audio: rapid paws on wet sand, splashes, rolling surf.
+      No text, subtitles or watermarks.
+
+  # Bản chất lượng cao: tắt turbo => 20 bước, lâu hơn
+  - name: dep-ho-nui
+    turbo: false
+    seed: 31
+    prompt: |
+      Aerial shot gliding slowly over a still mountain lake at dawn, low mist drifting
+      between pine trees, snowy peaks reflected in the water. Photorealistic, fine detail.
+      Audio: light wind, distant birdsong.
+      No text, subtitles or watermarks.
+
+  # Video dài: chia thành nhiều cửa sổ để đỡ tốn VRAM
+  - name: dai-tau-hoa
+    duration: 10
+    context_windows: true
+    seed: 41
+    prompt: |
+      View from inside a train window as it travels through green rice fields, then past
+      a small village, in soft late-afternoon light. One continuous shot, gentle sway,
+      faint reflections on the glass.
+      Audio: rhythmic train wheels on the tracks, low cabin hum.
+      No text, subtitles or watermarks.
+
+  # Ảnh -> video: đi từ ảnh đầu đến ảnh cuối. Bỏ last_frame nếu chỉ có một ảnh.
+  - name: anh-khinh-khi-cau
+    first_frame: assets/khinh-khi-cau-dau.png
+    last_frame: assets/khinh-khi-cau-cuoi.png
+    seed: 51
+    prompt: |
+      The hot air balloon from <Picture 1> rises slowly and drifts to the right over the
+      hills until it matches <Picture 2>. Flat illustration style, static camera,
+      smooth motion.
+      Audio: gentle wind, a short burner whoosh.
+      No text, subtitles or watermarks.
