@@ -43,6 +43,7 @@ Lệnh `batch` tự cài môi trường, kiểm tra GPU và bucket, tải trọn
 
 | Lệnh | Việc |
 |---|---|
+| `bash run.sh setup` | Tạo `.env` từ mẫu nếu chưa có, cài môi trường |
 | `bash run.sh batch jobs/x.yaml` | Tạo mọi video trong file |
 | `bash run.sh check jobs/x.yaml` | Kiểm tra file job, không tạo video |
 | `bash run.sh ui` | Mở ComfyUI, đẩy video lên bucket mỗi phút |

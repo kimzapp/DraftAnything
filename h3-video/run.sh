@@ -53,6 +53,13 @@ setup() {
   echo "$want" > "$VENV/.h3-setup"
 }
 
+# Chỉ gọi từ lệnh setup: trong Docker, .env toàn giá trị trống sẽ đè biến môi trường của compose
+create_env() {
+  if [ -f .env ] || [ ! -f .env.example ]; then return; fi
+  (umask 077 && cp .env.example .env)
+  echo "Đã tạo .env từ .env.example. Mở ra điền S3_BUCKET và khóa truy cập trước khi tạo video."
+}
+
 start_comfy() {
   mkdir -p "$DATA_DIR"/{models,output,input,user}
   local args=(--listen "${LISTEN:-127.0.0.1}" --port "$PORT" --disable-auto-launch
@@ -69,7 +76,7 @@ start_comfy() {
 
 cmd="${1:-help}"; shift || true
 case "$cmd" in
-  setup) setup; echo "Môi trường sẵn sàng." ;;
+  setup) create_env; setup; echo "Môi trường sẵn sàng." ;;
   doctor|models|sync) setup; "$PY" -m h3 "$cmd" "$@" ;;
   check|batch)
     [ $# -ge 1 ] || { echo "Dùng: bash run.sh $cmd jobs/ten-file.yaml"; exit 1; }
