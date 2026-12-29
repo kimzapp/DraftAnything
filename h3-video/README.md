@@ -51,7 +51,7 @@ Lệnh `batch` tự cài môi trường, kiểm tra GPU và bucket, tải trọn
 
 Cách viết job: xem `jobs/example.yaml`. Mẫu video dọc, chuyển động nhanh, chất lượng cao, video dài và ảnh → video: xem `jobs/samples.yaml`.
 
-**Giao diện ComfyUI** chỉ mở cho localhost vì không có mật khẩu. Truy cập qua SSH tunnel: `ssh -p <cổng> -L 8188:localhost:8188 root@<ip>`, rồi mở http://localhost:8188 và chọn Template Library > Video > MiniMax H3. Template này cần thêm một file upscaler không có trong bộ tải sẵn; ComfyUI sẽ nhắc bạn tải. Workflow tự sửa trong giao diện nằm ở `data/user/`, hãy xuất ra JSON và commit nếu muốn giữ.
+**Giao diện ComfyUI** mặc định chỉ mở cho localhost vì không có mật khẩu. Nếu dùng port viewer (ví dụ Lightning AI), đặt `LISTEN=0.0.0.0` trong `.env`, và chỉ khi link đó yêu cầu đăng nhập. Truy cập qua SSH tunnel: `ssh -p <cổng> -L 8188:localhost:8188 root@<ip>`, rồi mở http://localhost:8188 và chọn Template Library > Video > MiniMax H3. Template này cần thêm một file upscaler không có trong bộ tải sẵn; ComfyUI sẽ nhắc bạn tải. Workflow tự sửa trong giao diện nằm ở `data/user/`, hãy xuất ra JSON và commit nếu muốn giữ.
 
 ## Docker (tùy chọn)
 
