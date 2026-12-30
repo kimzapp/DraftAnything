@@ -30,7 +30,7 @@ Một trợ lý quyết định chi tiêu hằng ngày, thay vì chỉ ghi sổ:
 - Hạn mức danh mục là cảnh báo, không trừ lần nữa khỏi khả dụng (tránh tính hai lần).
 - Tháng hiện tại: chỉ tính giao dịch đến hôm nay, chia số ngày còn lại bao gồm hôm nay. Tháng quá khứ: tính cả tháng, không hiển thị mức/ngày. Tháng tương lai: dùng đầu kỳ và hóa đơn để xem kế hoạch, không ghi trước thu nhập vào khả dụng.
 - Đầu kỳ từng tháng do người dùng nhập, không tự chuyển số dư để tránh suy luận từ sổ chưa đầy đủ. Hóa đơn áp dụng từ tháng tạo, giữ tiền cả khi quá hạn. Thanh toán tạo giao dịch gắn mã hóa đơn; xóa giao dịch sẽ mở lại hóa đơn.
-- Dữ liệu trong trình duyệt chưa mã hóa; không đồng bộ giữa máy. Sao lưu JSON để di chuyển. Không lưu thông tin ngân hàng.
+- Dữ liệu trong trình duyệt chưa mã hóa; đồng bộ giữa máy là tùy chọn (từ bản 1.1, xem README). Sao lưu JSON để di chuyển. Không lưu thông tin ngân hàng.
 
 ## Phát triển tiếp
 
@@ -38,10 +38,12 @@ P1: CSV import có màn hình mapping và phát hiện trùng, IndexedDB + migra
 
 P2: nhiều ví và chuyển tiền nội bộ, chu kỳ lương tùy chỉnh, mục tiêu tiết kiệm có lịch sử nạp thực tế, rollover ngân sách rõ ràng.
 
-P3: đồng bộ tùy chọn có mã hóa, OCR hóa đơn có xác nhận, connector ngân hàng chỉ khi có API/ủy quyền phù hợp. Không phụ thuộc các tính năng này để MVP hoạt động.
+P3: OCR hóa đơn có xác nhận, connector ngân hàng chỉ khi có API/ủy quyền phù hợp. Không phụ thuộc các tính năng này để MVP hoạt động.
 
 ## Trạng thái bàn giao
 
 Đã hoàn thành các bước 1–5 và kiểm tra tự động ở bước 6. `npm test`: 10/10 đạt, gồm 9 kiểm thử nghiệp vụ và một kiểm thử controller dùng DOM/storage doubles cho điều hướng, nhập nhanh, lưu, lọc, mô phỏng, xóa, sổ mới và lỗi quota. `npm run check` đạt. HTTP GET `/` trả 200 và `/app.js` có MIME JavaScript đúng.
 
 Chưa xác minh trực quan trên desktop/mobile: browser access host không khả dụng trong phiên làm việc. Các kiểm thử controller không thay thế browser end-to-end hoặc kiểm tra layout. Roadmap P1–P3 là hướng mở rộng, chưa triển khai.
+
+Bản 1.1 (30/12/2026): thêm đồng bộ tùy chọn có mã hóa qua Cloudflare Workers và D1.

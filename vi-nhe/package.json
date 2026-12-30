@@ -1,1 +1,17 @@
-{"name":"vi-nhe","version":"1.0.0","private":true,"type":"module","description":"Vietnamese local-first daily spending companion","scripts":{"start":"node server.mjs","test":"node --test --experimental-test-isolation=none tests/*.test.mjs","check":"node --check app.js && node --check core.js && node --check server.mjs"},"engines":{"node":">=22"}}
+{
+  "name": "vi-nhe",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Vietnamese local-first daily spending companion",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "npx wrangler d1 migrations apply vi-nhe --local && npx wrangler dev",
+    "deploy": "npx wrangler d1 migrations apply vi-nhe --remote && npx wrangler deploy",
+    "test": "node --test --experimental-test-isolation=none tests/*.test.mjs",
+    "check": "node --check app.js && node --check core.js && node --check sync.js && node --check worker/index.js && node --check server.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

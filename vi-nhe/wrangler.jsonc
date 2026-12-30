@@ -1,0 +1,17 @@
+{
+  "name": "vi-nhe",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-30",
+  // File nào được đưa lên web do .assetsignore quyết định.
+  "assets": { "directory": "." },
+  // Số sổ tối đa máy chủ chấp nhận, để người lạ không dùng hết hạn mức miễn phí.
+  "vars": { "MAX_VAULTS": "5" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vi-nhe",
+      // Thay bằng database_id mà lệnh `npx wrangler d1 create vi-nhe` in ra.
+      "database_id": "THAY_BANG_DATABASE_ID"
+    }
+  ]
+}

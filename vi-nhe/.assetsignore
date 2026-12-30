@@ -1,0 +1,8 @@
+# Chỉ đưa lên web đúng các file app cần.
+*
+!index.html
+!app.js
+!core.js
+!sync.js
+!styles.css
+!icon.svg

@@ -6,10 +6,10 @@ import {localDate} from '../core.js';
 test('UI controller: navigation, quick review, persistence, filters, simulation and deletion',async()=>{
  const listeners={},nodes=new Map(),stored=new Map();
  const node=id=>{if(!nodes.has(id))nodes.set(id,{innerHTML:'',textContent:'',classList:{add(){},remove(){}},showModal(){this.open=true;},close(){this.open=false;}});return nodes.get(id);};
- const previous={document:globalThis.document,localStorage:globalThis.localStorage,window:globalThis.window,FormData:globalThis.FormData,setTimeout:globalThis.setTimeout,clearTimeout:globalThis.clearTimeout};
- globalThis.setTimeout=()=>1;globalThis.clearTimeout=()=>{};
+ const previous={document:globalThis.document,localStorage:globalThis.localStorage,window:globalThis.window,FormData:globalThis.FormData,setTimeout:globalThis.setTimeout,clearTimeout:globalThis.clearTimeout,setInterval:globalThis.setInterval};
+ globalThis.setTimeout=()=>1;globalThis.clearTimeout=()=>{};globalThis.setInterval=()=>1;
  globalThis.document={querySelector:node,addEventListener:(type,fn)=>listeners[type]=fn};
- globalThis.window={scrollTo(){}};
+ globalThis.window={scrollTo(){},addEventListener(){}};
  globalThis.localStorage={getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v)};
  globalThis.FormData=class{constructor(f){this.values=f.values;}[Symbol.iterator](){return Object.entries(this.values)[Symbol.iterator]();}};
  const click=dataset=>listeners.click({target:{closest:()=>({dataset})}});

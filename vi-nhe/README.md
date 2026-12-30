@@ -1,16 +1,46 @@
 # Ví Nhẹ
 
-Trợ lý chi tiêu cá nhân bằng tiếng Việt: ghi nhanh, biết phần tiền còn có thể chi, giữ tiền hóa đơn và xem ngân sách. Project độc lập, không dependency, không API key, không bước build.
+Trợ lý chi tiêu cá nhân bằng tiếng Việt: ghi nhanh, biết phần tiền còn có thể chi, giữ tiền hóa đơn và xem ngân sách. Project độc lập, không dependency, không API key, không bước build. Có thể đưa lên Cloudflare (gói miễn phí) để dùng và đồng bộ trên nhiều thiết bị.
 
 ## Chạy
 
-Cần Node.js 22 trở lên. Trong thư mục này:
+Cần Node.js 22.13 trở lên. Trong thư mục này:
 
 ```powershell
 npm start
 ```
 
 Mở **http://127.0.0.1:4173**. Hoặc bấm `start.cmd` trên Windows. Giữ cửa sổ terminal khi sử dụng; Ctrl+C để dừng. Đổi cổng bằng `$env:PORT=4174` trước khi chạy nếu cần. Dùng cùng địa chỉ/cổng để truy cập lại dữ liệu cũ. Không mở trực tiếp index.html bằng file:// vì app dùng JavaScript modules.
+
+`npm start` không có máy chủ đồng bộ. Để thử cả đồng bộ trên máy, chạy `npm run dev` (Wrangler, D1 cục bộ).
+
+## Đưa lên Cloudflare
+
+Làm một lần:
+
+```powershell
+npx wrangler login
+npx wrangler d1 create vi-nhe
+```
+
+Nếu Wrangler hỏi có tự thêm cấu hình không, chọn **No**. Chép `database_id` vừa in ra vào `wrangler.jsonc`, thay cho `THAY_BANG_DATABASE_ID`. Sau đó, và mỗi lần cập nhật app:
+
+```powershell
+npm run deploy
+```
+
+Lệnh này cập nhật bảng D1 rồi deploy. Thêm file mới cho giao diện thì phải thêm vào cả `.assetsignore` và `server.mjs`, nếu không sẽ bị 404.
+
+## Đồng bộ
+
+1. Trên máy đang có sổ: **Dữ liệu & cài đặt → Bật đồng bộ cho sổ này**, rồi lưu mã đồng bộ ở nơi an toàn.
+2. Trên máy khác: mở cùng địa chỉ, nhập mã vào ô **Đã có mã từ thiết bị khác?**.
+
+- App đồng bộ khi mở, khi lưu, khi quay lại tab, khi có mạng lại và mỗi 60 giây lúc đang mở. Mất mạng khi đang mở app thì vẫn ghi được, có mạng sẽ gộp. App chưa mở được khi không có mạng.
+- Hai máy sửa hai khoản khác nhau: giữ cả hai. Cùng sửa một khoản: bản đồng bộ sau thắng. Một bên sửa, một bên xóa: giữ bản sửa. Cùng ghi đã trả một hóa đơn: giữ cả hai giao dịch, cần xóa bớt một.
+- Sổ được nén và mã hóa AES-GCM trong trình duyệt bằng khóa suy ra từ mã. D1 chỉ lưu bản mã hóa và thời điểm cập nhật.
+- Ai có mã đều đọc và sửa được sổ. Không có cách lấy lại mã nếu mất nó trên mọi thiết bị. Nếu lộ mã: chọn **Xóa bản trên cloud**, rồi bật lại để nhận mã mới.
+- Máy chủ nhận tối đa `MAX_VAULTS` sổ (mặc định 5), mỗi sổ khoảng 1,9 MB sau khi nén và mã hóa.
 
 ## Bắt đầu
 
@@ -20,19 +50,21 @@ Giao dịch hỗ trợ thêm/sửa/xóa, tìm kiếm, lọc loại và chuyển 
 
 ## Dữ liệu và giới hạn
 
-- Dữ liệu lưu localStorage, không mã hóa, không đồng bộ; dọn dữ liệu trình duyệt sẽ làm mất sổ. Sao lưu JSON định kỳ. Các thao tác đổi sổ có xác nhận, không tự sao lưu.
+- Dữ liệu lưu localStorage, không mã hóa trên máy; nếu chưa bật đồng bộ, dọn dữ liệu trình duyệt sẽ làm mất sổ. Đồng bộ không thay cho sao lưu: xóa nhầm cũng được đồng bộ. Sao lưu JSON định kỳ. Các thao tác đổi sổ có xác nhận, không tự sao lưu.
 - Số dư và khả dụng dựa hoàn toàn vào sổ tự nhập, không kết nối ngân hàng. Khoản giữ tiết kiệm không thể hiện tiền thực đã chuyển.
 - Đầu kỳ lưu theo tháng, không tự chuyển số dư tháng trước. Hạn mức danh mục dùng chung; mẫu hóa đơn áp dụng từ tháng tạo. Xóa mẫu sẽ bỏ khỏi mọi tháng, giữ lại các giao dịch đã trả.
 - Chỉ hỗ trợ VND và một sổ. Các giao dịch tương lai trong backup không được tính trước ngày phát sinh. Nhập từ UI chỉ cho phép đến hôm nay.
-- App chạy localhost và dùng tài nguyên có sẵn trong project. Chưa có service worker/PWA hoặc đồng bộ cloud.
+- Chưa có service worker/PWA.
 
 ## Cấu trúc
 
 - `core.js`: mô hình, phân tích tiền nhập nhanh, kiểm tra backup và tính toán thuần.
 - `app.js`: điều hướng, biểu đồ, forms, storage, backup và CSV.
+- `sync.js`: gộp sổ, mã hóa và đồng bộ; `worker/index.js`: API lưu bản mã hóa vào D1; `migrations/`: bảng D1.
+- `wrangler.jsonc`, `.assetsignore`, `_headers`: cấu hình Cloudflare, danh sách file được đưa lên web, header bảo mật.
 - `styles.css`: giao diện responsive; `server.mjs`: HTTP server chỉ phục vụ tài nguyên app trên loopback.
 - `PLAN.md`: nguồn nghiên cứu, quyết định sản phẩm và roadmap.
-- `tests/core.test.mjs`: kiểm tra nghiệp vụ bằng Node test runner.
+- `tests/`: kiểm tra nghiệp vụ, giao diện và đồng bộ (Worker thật trên SQLite) bằng Node test runner.
 
 ```powershell
 npm test
