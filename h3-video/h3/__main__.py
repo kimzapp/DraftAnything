@@ -42,7 +42,6 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor")
     sub.add_parser("models")
-    sub.add_parser("clean")
     for name in ("check", "batch"):
         sub.add_parser(name).add_argument("file")
     s = sub.add_parser("sync")
@@ -53,8 +52,6 @@ def main():
         return 0 if doctor() else 1
     if a.cmd == "models":
         models.download()
-    elif a.cmd == "clean":
-        models.clean()
     elif a.cmd == "check":
         for j in jobs.load(a.file):
             print(f"{j['id']}: {j['width']}x{j['height']}, {jobs.frame_count(j['duration'])} khung, {j['steps']} bước")

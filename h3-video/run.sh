@@ -26,6 +26,8 @@ trap 'exit 130' INT
 config() { sed -n "s/.*\"$1\": \"\(.*\)\".*/\1/p" config/models.json | head -1; }
 
 setup() {
+  # Kiểm tra trước khi đụng tới venv đang dùng được
+  [ -f requirements.lock ] || { echo "Thiếu $ROOT/requirements.lock. Lấy lại: git checkout -- requirements.lock"; exit 1; }
   # Dấu vân tay của môi trường: đổi lock hoặc phiên bản ComfyUI thì cài lại
   local want
   # "copy": đổi cách cài thì máy cũ cũng cài lại
@@ -62,6 +64,13 @@ create_env() {
   echo "Đã tạo .env từ .env.example. Mở ra điền S3_BUCKET và khóa truy cập trước khi tạo video."
 }
 
+# Chỉ dùng thư viện chuẩn nên không cần cài môi trường trước
+clean_models() {
+  local py="$PY"
+  [ -x "$py" ] || py=python3
+  "$py" -c "from h3 import models; models.clean()"
+}
+
 start_comfy() {
   mkdir -p "$DATA_DIR"/{models,output,input,user}
   local args=(--listen "${LISTEN:-127.0.0.1}" --port "$PORT" --disable-auto-launch
@@ -79,7 +88,8 @@ start_comfy() {
 cmd="${1:-help}"; shift || true
 case "$cmd" in
   setup) create_env; setup; echo "Môi trường sẵn sàng." ;;
-  doctor|models|sync|clean) setup; "$PY" -m h3 "$cmd" "$@" ;;
+  clean) clean_models ;;
+  doctor|models|sync) setup; "$PY" -m h3 "$cmd" "$@" ;;
   check|batch)
     keep=0; file=""
     for a in "$@"; do
@@ -103,7 +113,7 @@ case "$cmd" in
       # Tắt ComfyUI trước: file đang mở mà bị xóa thì ổ đĩa chưa được trả chỗ
       kill "$COMFY_PID" 2>/dev/null || true
       wait "$COMFY_PID" 2>/dev/null || true
-      "$PY" -m h3 clean
+      clean_models
     fi
     ;;
   ui)
