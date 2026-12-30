@@ -28,7 +28,8 @@ config() { sed -n "s/.*\"$1\": \"\(.*\)\".*/\1/p" config/models.json | head -1; 
 setup() {
   # Dấu vân tay của môi trường: đổi lock hoặc phiên bản ComfyUI thì cài lại
   local want
-  want="$(cat requirements.lock config/models.json | sha256sum | cut -c1-16)"
+  # "copy": đổi cách cài thì máy cũ cũng cài lại
+  want="$( (cat requirements.lock config/models.json; echo copy) | sha256sum | cut -c1-16)"
   [ "$(cat "$VENV/.h3-setup" 2>/dev/null || true)" = "$want" ] && return
 
   command -v git >/dev/null || { echo "Thiếu git: apt-get install -y git"; exit 1; }
@@ -48,8 +49,9 @@ setup() {
   git -C "$COMFY_DIR" -c advice.detachedHead=false checkout -q -f FETCH_HEAD
 
   echo "== Thư viện Python"
-  uv venv -q --allow-existing --python 3.13 "$VENV"
-  uv pip sync -q --python "$PY" requirements.lock
+  # copy: ComfyUI (aiohttp) trả 404 cho file JS là symlink trỏ ra cache của uv
+  uv venv -q --clear --python 3.13 "$VENV"
+  uv pip sync -q --link-mode copy --python "$PY" requirements.lock
   echo "$want" > "$VENV/.h3-setup"
 }
 
