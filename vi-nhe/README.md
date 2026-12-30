@@ -16,20 +16,15 @@ Mở **http://127.0.0.1:4173**. Hoặc bấm `start.cmd` trên Windows. Giữ c�
 
 ## Đưa lên Cloudflare
 
-Làm một lần:
-
-```powershell
-npx wrangler login
-npx wrangler d1 create vi-nhe
-```
-
-Nếu Wrangler hỏi có tự thêm cấu hình không, chọn **No**. Chép `database_id` vừa in ra vào `wrangler.jsonc`, thay cho `THAY_BANG_DATABASE_ID`. Sau đó, và mỗi lần cập nhật app:
+Bản đang chạy: **https://vi-nhe.vi-nhe.workers.dev**. Mỗi lần cập nhật app (lần đầu trên máy mới cần `npx wrangler login`):
 
 ```powershell
 npm run deploy
 ```
 
 Lệnh này cập nhật bảng D1 rồi deploy. Thêm file mới cho giao diện thì phải thêm vào cả `.assetsignore` và `server.mjs`, nếu không sẽ bị 404.
+
+Muốn dùng tài khoản Cloudflare khác: chạy `npx wrangler d1 create vi-nhe`, chọn **No** nếu được hỏi có tự thêm cấu hình không, rồi thay `database_id` trong `wrangler.jsonc`.
 
 ## Đồng bộ
 

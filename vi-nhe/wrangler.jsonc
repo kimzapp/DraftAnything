@@ -10,8 +10,7 @@
     {
       "binding": "DB",
       "database_name": "vi-nhe",
-      // Thay bằng database_id mà lệnh `npx wrangler d1 create vi-nhe` in ra.
-      "database_id": "THAY_BANG_DATABASE_ID"
+      "database_id": "3e6894f0-ac10-4f1d-abbe-e125899d1aa4"
     }
   ]
 }
