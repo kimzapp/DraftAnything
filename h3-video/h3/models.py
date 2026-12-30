@@ -30,3 +30,14 @@ def download():
             weights["repo"], name, revision=weights["revision"],
             local_dir=settings.MODELS_DIR, token=os.environ.get("HF_TOKEN") or None,
         )
+
+
+def clean():
+    """Xóa trọng số của cấu hình đang chọn. File khác trong thư mục models được giữ nguyên."""
+    freed = 0
+    for name in settings.profile().values():
+        path = settings.MODELS_DIR / name
+        if path.exists():
+            freed += path.stat().st_size
+            path.unlink()
+    print(f"Đã xóa trọng số, trả lại {freed / 1e9:.0f} GB.")

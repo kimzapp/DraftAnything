@@ -79,17 +79,32 @@ start_comfy() {
 cmd="${1:-help}"; shift || true
 case "$cmd" in
   setup) create_env; setup; echo "Môi trường sẵn sàng." ;;
-  doctor|models|sync) setup; "$PY" -m h3 "$cmd" "$@" ;;
+  doctor|models|sync|clean) setup; "$PY" -m h3 "$cmd" "$@" ;;
   check|batch)
-    [ $# -ge 1 ] || { echo "Dùng: bash run.sh $cmd jobs/ten-file.yaml"; exit 1; }
-    file="$(cd "$CALLER_PWD" && realpath "$1")"
+    keep=0; file=""
+    for a in "$@"; do
+      case "$a" in
+        --keep-models) keep=1 ;;
+        -*) echo "Không hiểu tùy chọn $a"; exit 1 ;;
+        *) [ -z "$file" ] || { echo "Mỗi lần chỉ chạy một file job."; exit 1; }
+           file="$a" ;;
+      esac
+    done
+    [ -n "$file" ] || { echo "Dùng: bash run.sh $cmd jobs/ten-file.yaml"; exit 1; }
+    file="$(cd "$CALLER_PWD" && realpath "$file")"
     setup
     "$PY" -m h3 check "$file"
     [ "$cmd" = check ] && exit 0
     "$PY" -m h3 doctor
     "$PY" -m h3 models
     start_comfy
-    "$PY" -m h3 batch "$file"
+    "$PY" -m h3 batch "$file" || { code=$?; echo "Chưa xong hết nên giữ lại trọng số để chạy lại."; exit "$code"; }
+    if [ "$keep" = 0 ]; then
+      # Tắt ComfyUI trước: file đang mở mà bị xóa thì ổ đĩa chưa được trả chỗ
+      kill "$COMFY_PID" 2>/dev/null || true
+      wait "$COMFY_PID" 2>/dev/null || true
+      "$PY" -m h3 clean
+    fi
     ;;
   ui)
     setup
@@ -103,11 +118,13 @@ case "$cmd" in
     ;;
   *)
     cat <<'H'
-bash run.sh batch jobs/x.yaml   Tạo mọi video trong file (tự cài đặt, tự tải trọng số)
+bash run.sh batch jobs/x.yaml   Tạo mọi video trong file (tự cài đặt, tự tải trọng số, xong thì xóa trọng số)
+    --keep-models               Giữ lại trọng số sau khi chạy xong
 bash run.sh ui                  Mở giao diện ComfyUI, tự đẩy video lên bucket mỗi phút
 bash run.sh check jobs/x.yaml   Kiểm tra file job, không tạo video
 bash run.sh doctor              Kiểm tra GPU, RAM, ổ đĩa, bucket
 bash run.sh sync                Đẩy nốt video lên bucket trước khi trả máy
+bash run.sh clean               Xóa trọng số của cấu hình đang chọn
 bash run.sh setup | models      Chỉ cài môi trường | chỉ tải trọng số
 H
     ;;

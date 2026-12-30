@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from h3 import jobs, runner, settings, storage, workflow
+from h3 import jobs, models, runner, settings, storage, workflow
 
 
 def write(tmp_path, text):
@@ -50,6 +50,18 @@ def test_workflow_links_resolve(tmp_path):
             if isinstance(v, list):
                 assert v[0] in g
     assert g["sigmas"]["inputs"]["steps"] == 8
+
+
+def test_clean_only_removes_current_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "MODELS_DIR", tmp_path)
+    other = tmp_path / "loras" / "cua-toi.safetensors"
+    for f in [*(tmp_path / n for n in settings.profile().values()), other]:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    models.clean()
+    assert len(models.missing()) == len(settings.profile())
+    assert other.exists()
+    models.clean()                                    # chạy lại không lỗi
 
 
 @pytest.fixture

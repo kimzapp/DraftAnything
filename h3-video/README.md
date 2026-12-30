@@ -33,7 +33,9 @@ nohup bash run.sh batch jobs/example.yaml > batch.log 2>&1 &
 tail -f batch.log
 ```
 
-Lệnh `batch` tự cài môi trường, kiểm tra GPU và bucket, tải trọng số, tạo từng video rồi đẩy lên bucket. `nohup` giúp nó chạy tiếp khi mất kết nối SSH.
+Lệnh `batch` tự cài môi trường, kiểm tra GPU và bucket, tải trọng số, tạo từng video rồi đẩy lên bucket. Xong hết thì xóa trọng số để trả lại ổ đĩa. `nohup` giúp nó chạy tiếp khi mất kết nối SSH.
+
+**Giữ lại trọng số:** thêm `--keep-models` nếu còn chạy tiếp trên máy này, để lần sau khỏi tải lại: `bash run.sh batch jobs/example.yaml --keep-models`. Nếu có job lỗi hoặc bị ngắt giữa chừng, trọng số luôn được giữ. Lệnh `ui` không tự xóa; dùng `bash run.sh clean` khi cần.
 
 **Chuyển máy giữa chừng:** trả máy cũ, làm lại ba bước trên ở máy mới. Video nào đã có trên bucket thì được bỏ qua.
 
@@ -44,11 +46,12 @@ Lệnh `batch` tự cài môi trường, kiểm tra GPU và bucket, tải trọn
 | Lệnh | Việc |
 |---|---|
 | `bash run.sh setup` | Tạo `.env` từ mẫu nếu chưa có, cài môi trường |
-| `bash run.sh batch jobs/x.yaml` | Tạo mọi video trong file |
+| `bash run.sh batch jobs/x.yaml` | Tạo mọi video trong file, xong thì xóa trọng số (thêm `--keep-models` để giữ) |
 | `bash run.sh check jobs/x.yaml` | Kiểm tra file job, không tạo video |
 | `bash run.sh ui` | Mở ComfyUI, đẩy video lên bucket mỗi phút |
 | `bash run.sh doctor` | Kiểm tra GPU, RAM, ổ đĩa, bucket |
 | `bash run.sh sync` | Đẩy nốt video lên bucket |
+| `bash run.sh clean` | Xóa trọng số của cấu hình đang chọn |
 
 Cách viết job: xem `jobs/example.yaml`. Mẫu video dọc, chuyển động nhanh, chất lượng cao, video dài và ảnh → video: xem `jobs/samples.yaml`.
 
