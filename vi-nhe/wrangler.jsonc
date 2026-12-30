@@ -6,9 +6,10 @@
   "assets": { "directory": "." },
   // Số sổ tối đa máy chủ chấp nhận, để người lạ không dùng hết hạn mức miễn phí.
   "vars": { "MAX_VAULTS": "5" },
-  // Mỗi địa chỉ IP được thử đăng nhập tối đa 10 lần mỗi phút.
+  // Mỗi phút, mỗi địa chỉ IP: 10 lần thử đăng nhập và 60 lần gọi API thêm giao dịch.
   "ratelimits": [
-    { "name": "LOGIN_LIMIT", "namespace_id": "4173", "simple": { "limit": 10, "period": 60 } }
+    { "name": "LOGIN_LIMIT", "namespace_id": "4173", "simple": { "limit": 10, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "4174", "simple": { "limit": 60, "period": 60 } }
   ],
   "d1_databases": [
     {

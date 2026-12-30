@@ -13,9 +13,9 @@ const ids=s=>s.transactions.map(t=>t.id).sort();
 
 // Worker thật chạy trên SQLite thật; chỉ thay lớp binding D1.
 function cloud(maxVaults='5'){
- const db=new DatabaseSync(':memory:');for(const file of ['0001_vaults.sql','0002_accounts.sql'])db.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
+ const db=new DatabaseSync(':memory:');for(const file of ['0001_vaults.sql','0002_accounts.sql','0003_api.sql'])db.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
  let logins=0;
- const env={MAX_VAULTS:maxVaults,LOGIN_LIMIT:{limit:async()=>({success:++logins<=10})},DB:{prepare:sql=>({bind:(...v)=>({first:async()=>db.prepare(sql).get(...v)??null,run:async()=>db.prepare(sql).run(...v)})})}};
+ const env={MAX_VAULTS:maxVaults,LOGIN_LIMIT:{limit:async()=>({success:++logins<=10})},API_LIMIT:{limit:async()=>({success:true})},DB:{prepare:sql=>({bind:(...v)=>({first:async()=>db.prepare(sql).get(...v)??null,run:async()=>db.prepare(sql).run(...v),all:async()=>({results:db.prepare(sql).all(...v)})})})}};
  return {db,handle:(path,init)=>worker.fetch(new Request('https://app.test'+path,init),env)};
 }
 function device(server,state){
@@ -124,4 +124,38 @@ test('bad account input is refused, and deleting the cloud copy deletes the acco
  const headers={Authorization:'Bearer '+'0'.repeat(64)},token='1'.repeat(64);
  assert.equal((await server.handle('/api/account',{method:'PUT',headers,body:JSON.stringify({token,wrapped:'x'})})).status,400);assert.equal((await server.handle('/api/account',{method:'PUT',headers,body:JSON.stringify({username:'giap',token,wrapped:'x'})})).status,404);assert.equal((await server.handle('/api/login',{headers})).status,405);
  await a.sync.setAccount('giap','mat-khau-dung');await a.sync.destroy();assert.equal(server.db.prepare('SELECT COUNT(*) AS n FROM accounts').get().n,0);assert.equal(a.sync.username(),'');
+});
+
+const post=(server,key,body)=>server.handle('/api/transactions',{method:'POST',headers:{Authorization:'Bearer '+key},body:typeof body==='string'?body:JSON.stringify(body)});
+const waitingCount=server=>server.db.prepare('SELECT COUNT(*) AS n FROM inbox').get().n;
+test('API transactions wait encrypted, then reach every device exactly once',async()=>{
+ const {server,a,b}=await pair(tx('1')),key=await a.sync.createApiKey();assert.match(key,/^vn_[0-9a-f]{64}$/);assert.equal(await b.sync.createApiKey(),key);assert.equal(await b.sync.apiKey(),key);
+ const res=await post(server,key,{text:'cà phê bí mật 35k'});assert.equal(res.status,201);const {transaction}=await res.json();assert.equal(transaction.amount,35000);assert.equal(transaction.category,'food');
+ assert.equal((await post(server,key,{amount:'15000000',note:'Lương',type:'income',date:'2026-12-01'})).status,201);
+ const stored=JSON.stringify([server.db.prepare('SELECT * FROM inbox').all(),server.db.prepare('SELECT * FROM api_keys').all()]);assert.ok(!stored.includes('bí mật')&&!stored.includes(key));
+ await Promise.all([a.sync.sync(),b.sync.sync()]);await a.sync.sync();await b.sync.sync();
+ for(const d of [a,b]){assert.equal(d.sync.status().phase,'idle');assert.equal(d.state.transactions.length,3);assert.equal(d.state.transactions.find(t=>t.id===transaction.id).note,'cà phê bí mật');}
+ assert.equal(waitingCount(server),0);
+});
+test('API transactions survive a lost connection at every step without duplicates',async()=>{
+ for(const [method,path] of [['PUT','/api/vault'],['DELETE','/api/inbox']])for(const when of ['before','after']){
+  const {server,a,b}=await pair(tx('1')),key=await a.sync.createApiKey();await post(server,key,{text:'phở 50k'});let lost=false;
+  a[when]=async init=>{if(init.method===method&&!lost){lost=true;throw new TypeError('reset');}};
+  await a.sync.sync();assert.ok(lost,path);assert.equal(a.sync.status().phase,'offline');await a.sync.sync();await b.sync.sync();
+  assert.equal(a.state.transactions.length,2);assert.ok(sameState(a.state,b.state));assert.equal(waitingCount(server),0);
+ }
+});
+test('API rejects bad input and bad keys, and limits the queue',async()=>{
+ const {server,a}=await pair(),key=await a.sync.createApiKey();
+ for(const body of ['không phải json','[]','null',{},{text:'cà phê'},{text:5},{amount:1.5,note:'x'},{amount:-1,note:'x'},{amount:1000},{amount:1000,note:'x'.repeat(201)},{amount:1000,note:'x',category:'la'},{amount:1000,note:'x',type:'la'},{amount:1000,note:'x',date:'2026-02-30'},{amount:1000,note:'x',date:'2999-01-01'}]){const res=await post(server,key,body);assert.equal(res.status,400,JSON.stringify(body));assert.ok((await res.json()).message);}
+ assert.equal((await post(server,'vn_'+'0'.repeat(64),{text:'phở 50k'})).status,401);assert.equal((await post(server,'0'.repeat(64),{text:'phở 50k'})).status,401);assert.equal((await server.handle('/api/transactions')).status,405);assert.equal(waitingCount(server),0);
+ const {vault}=server.db.prepare('SELECT vault FROM api_keys').get(),insert=server.db.prepare('INSERT INTO inbox VALUES (?, ?, ?, ?)');for(let i=0;i<200;i++)insert.run('junk'+i,vault,'junk','');
+ assert.equal((await post(server,key,{text:'phở 50k'})).status,429);await a.sync.sync();assert.equal(a.sync.status().phase,'idle');assert.equal(a.state.transactions.length,0);
+});
+test('revoking a key keeps waiting transactions, blocks the old key and allows a new one',async()=>{
+ const {server,a}=await pair(),old=await a.sync.createApiKey();await post(server,old,{text:'phở 50k'});
+ a.offline=true;await assert.rejects(a.sync.revokeApiKey(),/không có kết nối/);a.offline=false;
+ await a.sync.revokeApiKey();assert.equal(a.state.transactions.length,1);assert.equal(await a.sync.apiKey(),'');assert.equal((await post(server,old,{text:'phở 50k'})).status,401);
+ const next=await a.sync.createApiKey();assert.notEqual(next,old);assert.equal((await post(server,next,{text:'phở 50k'})).status,201);
+ await a.sync.destroy();assert.equal(waitingCount(server),0);assert.equal(server.db.prepare('SELECT COUNT(*) AS n FROM api_keys').get().n,0);
 });

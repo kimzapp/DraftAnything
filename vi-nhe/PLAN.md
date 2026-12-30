@@ -49,3 +49,5 @@ Chưa xác minh trực quan trên desktop/mobile: browser access host không kh�
 Bản 1.1 (30/12/2026): thêm đồng bộ tùy chọn có mã hóa qua Cloudflare Workers và D1.
 
 Bản 1.2 (30/12/2026): thêm tài khoản tùy chọn (tên đăng nhập + mật khẩu) để lấy lại mã đồng bộ; vẫn mã hóa đầu cuối.
+
+Bản 1.3 (30/12/2026): thêm API ghi giao dịch bằng khóa riêng, qua hộp chờ đã mã hóa.

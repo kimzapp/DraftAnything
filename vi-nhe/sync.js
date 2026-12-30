@@ -35,14 +35,17 @@ export function normalizeCode(input){
  if(c.length!==CODE_LENGTH||[...c].some(x=>!ALPHABET.includes(x)))throw new SyncError('Mã đồng bộ gồm 24 ký tự, chia thành 6 nhóm. Hãy kiểm tra lại.');
  return formatCode(c);
 }
-const utf8=new TextEncoder();
+const utf8=new TextEncoder(),hex=buffer=>[...new Uint8Array(buffer)].map(b=>b.toString(16).padStart(2,'0')).join('');
+export const sha256=async text=>hex(await crypto.subtle.digest('SHA-256',utf8.encode(text)));
 async function split(secret,authInfo,keyInfo){
  const root=await crypto.subtle.importKey('raw',secret,'HKDF',false,['deriveBits','deriveKey']);
  const params=info=>({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(),info:utf8.encode(info)});
- const token=[...new Uint8Array(await crypto.subtle.deriveBits(params(authInfo),root,256))].map(b=>b.toString(16).padStart(2,'0')).join('');
+ const token=hex(await crypto.subtle.deriveBits(params(authInfo),root,256));
  return {token,key:await crypto.subtle.deriveKey(params(keyInfo),root,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])};
 }
 const derive=code=>split(utf8.encode(code.replaceAll('-','')),'vi-nhe/auth','vi-nhe/data');
+// Khóa API mã hóa các giao dịch đang chờ; máy chủ chỉ có khóa này trong lúc xử lý một yêu cầu.
+export const splitApiKey=apiKey=>split(utf8.encode(apiKey),'vi-nhe/api','vi-nhe/inbox');
 // Tài khoản: mật khẩu không rời khỏi máy. Máy chủ chỉ nhận token, còn khóa dùng để mã hóa mã đồng bộ thì giữ lại.
 // Đổi ITERATIONS hoặc cách tạo salt sẽ làm mọi tài khoản cũ không đăng nhập được.
 const ITERATIONS=600_000;
@@ -58,7 +61,7 @@ async function deriveAccount(username,password){
  return split(secret,'vi-nhe/login','vi-nhe/wrap');
 }
 const pipe=async(bytes,stream)=>new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
-async function seal(key,state){
+export async function seal(key,state){
  const iv=crypto.getRandomValues(new Uint8Array(12)),plain=await pipe(utf8.encode(JSON.stringify(state)),new CompressionStream('gzip'));
  const body=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain)),all=new Uint8Array(12+body.length);all.set(iv);all.set(body,12);
  let text='';for(let i=0;i<all.length;i+=8192)text+=String.fromCharCode(...all.subarray(i,i+8192));return btoa(text);
@@ -81,7 +84,7 @@ export function createSync({storage,getLocal,applyState,onChange=()=>{},request=
   let res;
   try{res=await request(path,{method,body,headers:{Authorization:'Bearer '+token,...(rev?{'X-Rev':rev}:{})},signal:AbortSignal.timeout(20000)});}
   catch{throw new SyncError('Chưa kết nối được. Sổ vẫn lưu trên máy và sẽ tự đồng bộ khi có mạng.','offline');}
-  if(res.ok)return {rev:res.headers.get('X-Rev'),data:res.status===200&&(method==='GET'||method==='POST')?await res.text().catch(()=>{throw new SyncError('Kết nối bị ngắt giữa chừng. App sẽ tự thử lại.','offline');}):null};
+  if(res.ok)return {rev:res.headers.get('X-Rev'),inbox:Number(res.headers.get('X-Inbox')),data:res.status===200&&(method==='GET'||method==='POST')?await res.text().catch(()=>{throw new SyncError('Kết nối bị ngắt giữa chừng. App sẽ tự thử lại.','offline');}):null};
   const error=(await res.json().catch(()=>({}))).error;
   if(error==='conflict')return {conflict:true};
   if(error==='no-vault')throw new SyncError('Không tìm thấy sổ trên cloud với mã này.','missing');
@@ -93,6 +96,13 @@ export function createSync({storage,getLocal,applyState,onChange=()=>{},request=
   if(error==='storage')throw new SyncError('Cloud đang bận hoặc hết hạn mức miễn phí trong ngày. App sẽ tự thử lại.');
   throw new SyncError('Địa chỉ này không có máy chủ đồng bộ. Hãy mở app từ địa chỉ Cloudflare.');
  }
+ // Giao dịch gửi qua API đang chờ vào sổ. Mục không đọc được thì để nguyên trên cloud.
+ async function waiting(token,key){
+  const {key:wrapped,items}=JSON.parse((await api('GET',token,{path:'/api/inbox'})).data);if(!items.length)return [];
+  const inbox=(await splitApiKey((await decrypt(key,wrapped)).key)).key,list=[];
+  for(const {id,data} of items)try{const t={...await decrypt(inbox,data),id};validateState({...emptyState(),transactions:[t]});list.push(t);}catch{}
+  return list;
+ }
  async function round(){
   const code=load()?.code;if(!code)return;
   const {token,key}=await derive(code);
@@ -101,16 +111,20 @@ export function createSync({storage,getLocal,applyState,onChange=()=>{},request=
    const known=current();if(!known)return;
    const got=await api('GET',token,{rev:known.base?known.rev:''});
    const remote=got.data===null?known.base:await unseal(key,got.data);
+   const extra=got.inbox?await waiting(token,key):[],clear=async()=>{if(extra.length)await api('DELETE',token,{path:'/api/inbox',body:JSON.stringify(extra.map(t=>t.id))});};
    if(!current())return;
    // Từ đây đến lúc lưu không có await, nên không chen được thao tác nào của người dùng.
    const local=getLocal(),merged=mergeStates(local&&known.base,local||emptyState(),remote);
+   // Id giữ nguyên từ máy chủ, nên hai máy cùng nhận hoặc nhận lại sau khi mất mạng cũng không ghi trùng.
+   const have=new Set(merged.transactions.map(t=>t.id));merged.transactions.push(...extra.filter(t=>!have.has(t.id)));
    if(!local||!sameState(merged,local))applyState(merged);
    patch({rev:got.rev,base:remote});
-   if(sameState(merged,remote))return;
+   if(sameState(merged,remote))return clear();
    const put=await api('PUT',token,{rev:got.rev,body:await seal(key,merged)});
    if(put.conflict)continue;
    if(!current())return;
    patch({rev:put.rev,base:merged});
+   await clear(); // Chỉ bỏ khỏi hộp chờ khi sổ mới đã nằm trên cloud.
    const now=getLocal();if(now&&sameState(now,merged))return;
   }
   throw new SyncError('Sổ đang được sửa liên tục ở nơi khác. App sẽ tự thử lại.');
@@ -138,7 +152,20 @@ export function createSync({storage,getLocal,applyState,onChange=()=>{},request=
   if(load()?.code===code)patch({username});
   return username;
  }
+ const vault=async()=>{const code=load()?.code;if(!code)throw new SyncError('Hãy đăng nhập hoặc bật đồng bộ trước.');return derive(code);};
+ async function apiKey(){const {token,key}=await vault(),{data}=await api('GET',token,{path:'/api/key'});return data?(await decrypt(key,data)).key:'';}
  return {
+  apiKey,
+  async createApiKey(){
+   const {token,key}=await vault(),created='vn_'+hex(crypto.getRandomValues(new Uint8Array(32)));
+   const put=await api('PUT',token,{path:'/api/key',body:JSON.stringify({auth:await sha256(created),wrapped:await seal(key,{key:created})})});
+   return put.conflict?apiKey():created; // Thiết bị khác đã tạo khóa trước.
+  },
+  // Nhận nốt giao dịch đang chờ rồi mới thu hồi, vì thu hồi sẽ xóa phần còn lại.
+  async revokeApiKey(){
+   const {token}=await vault();await sync();if(status.phase==='offline')throw new SyncError('Chưa thu hồi được vì không có kết nối. Hãy thử lại.','offline');
+   await api('DELETE',token,{path:'/api/key'});
+  },
   sync,status:()=>status,enabled:()=>!!load(),code:()=>load()?.code||'',username:()=>load()?.username||'',account,enable,
   // Gọi khi sổ trên máy bị mất hoặc hỏng, để lần tới gộp thêm thay vì hiểu nhầm là đã xóa.
   forgetBase(){if(load())patch({rev:'',base:null});},

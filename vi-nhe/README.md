@@ -44,6 +44,43 @@ Muốn dùng tài khoản Cloudflare khác: chạy `npx wrangler d1 create vi-nh
 - Ai có mã đều đọc và sửa được sổ. Không có cách lấy lại mã nếu mất nó trên mọi thiết bị và không có tài khoản. Nếu lộ mã: chọn **Xóa bản trên cloud** (tài khoản cũng bị xóa), rồi tạo lại để nhận mã mới.
 - Máy chủ nhận tối đa `MAX_VAULTS` sổ (mặc định 5), mỗi sổ khoảng 1,9 MB sau khi nén và mã hóa.
 
+## API thêm giao dịch
+
+Vào **Dữ liệu & cài đặt → Khóa API** để tạo khóa (cần đăng nhập hoặc bật đồng bộ). Mỗi sổ có một khóa. Khóa chỉ thêm được giao dịch, không xem, sửa hay xóa được sổ.
+
+```http
+POST https://vi-nhe.vi-nhe.workers.dev/api/transactions
+Authorization: Bearer vn_...
+Content-Type: application/json
+
+{"text":"cà phê 35k"}
+```
+
+| Trường | Ý nghĩa |
+|---|---|
+| `text` | Ghi nhanh như ở Tổng quan; tự đoán số tiền, danh mục và loại. |
+| `amount` | Số nguyên VND. Bắt buộc nếu không có `text`. |
+| `note` | Mô tả, tối đa 200 ký tự. Bắt buộc nếu không có `text`. |
+| `type` | `expense` (mặc định) hoặc `income`. |
+| `category` | `food`, `transport`, `shopping`, `living`, `fun`, `health`, `other` (mặc định). |
+| `date` | `YYYY-MM-DD`, mặc định hôm nay theo giờ Việt Nam, không nhận ngày tương lai. |
+
+Có thể gửi `text` kèm trường khác; trường gửi riêng được ưu tiên. Thành công trả `201` cùng giao dịch đã ghi. Lỗi trả `error` và `message` tiếng Việt: `400` dữ liệu sai, `401` sai khóa, `413` quá lớn, `429` gửi quá nhanh (khoảng 60 lần/phút mỗi IP) hoặc đã có 200 giao dịch chờ, `503` máy chủ bận.
+
+PowerShell (chuyển sang UTF-8 để không lỗi dấu):
+
+```powershell
+$body = [Text.Encoding]::UTF8.GetBytes('{"text":"cà phê 35k"}')
+Invoke-RestMethod https://vi-nhe.vi-nhe.workers.dev/api/transactions -Method Post -ContentType 'application/json' -Headers @{Authorization="Bearer $env:VI_NHE_KEY"} -Body $body
+```
+
+iPhone: trong **Phím tắt**, thêm **Yêu cầu đầu vào**, rồi **Lấy nội dung của URL** với phương thức POST, header `Authorization` và nội dung JSON có trường `text` là đầu vào đó.
+
+- Giao dịch nằm trong hộp chờ và vào sổ khi một thiết bị mở app và đồng bộ (tối đa khoảng 60 giây nếu app đang mở).
+- Máy chủ đọc được giao dịch trong lúc xử lý yêu cầu, rồi mã hóa trước khi lưu. Phần còn lại của sổ thì máy chủ không đọc được.
+- API không chống gửi trùng: gọi lại sau khi bị ngắt mạng có thể tạo hai giao dịch.
+- Chưa hỗ trợ gọi từ web ở tên miền khác (CORS).
+
 ## Bắt đầu
 
 App mở sổ mẫu có nhãn. Bấm **Bắt đầu sổ của tôi**, xác nhận rồi nhập đầu kỳ, khoản giữ tiết kiệm và hạn mức ở Ngân sách. Thêm hóa đơn ở mục Hóa đơn. Tại Tổng quan, thử `cà phê 35k`, `đổ xăng 70k`, `siêu thị 250.000đ`, `lương 15tr`; app mở form để xem lại trước khi lưu. Bộ nhập nhanh dùng quy tắc, không gọi AI. Danh mục gợi ý có thể sửa.
@@ -62,7 +99,7 @@ Giao dịch hỗ trợ thêm/sửa/xóa, tìm kiếm, lọc loại và chuyển 
 
 - `core.js`: mô hình, phân tích tiền nhập nhanh, kiểm tra backup và tính toán thuần.
 - `app.js`: điều hướng, biểu đồ, forms, storage, backup và CSV.
-- `sync.js`: gộp sổ, mã hóa, tài khoản và đồng bộ; `worker/index.js`: API `/api/vault` (sổ đã mã hóa), `/api/account` và `/api/login`; `migrations/`: bảng D1.
+- `sync.js`: gộp sổ, mã hóa, tài khoản và đồng bộ; `worker/index.js`: API `/api/vault` (sổ đã mã hóa), `/api/account`, `/api/login`, `/api/key`, `/api/inbox` và `/api/transactions`; `migrations/`: bảng D1.
 - `wrangler.jsonc`, `.assetsignore`, `_headers`: cấu hình Cloudflare, danh sách file được đưa lên web, header bảo mật.
 - `styles.css`: giao diện responsive; `server.mjs`: HTTP server chỉ phục vụ tài nguyên app trên loopback.
 - `PLAN.md`: nguồn nghiên cứu, quyết định sản phẩm và roadmap.
