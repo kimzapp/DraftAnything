@@ -13,8 +13,9 @@ const ids=s=>s.transactions.map(t=>t.id).sort();
 
 // Worker thật chạy trên SQLite thật; chỉ thay lớp binding D1.
 function cloud(maxVaults='5'){
- const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('../migrations/0001_vaults.sql',import.meta.url),'utf8'));
- const env={MAX_VAULTS:maxVaults,DB:{prepare:sql=>({bind:(...v)=>({first:async()=>db.prepare(sql).get(...v)??null,run:async()=>db.prepare(sql).run(...v)})})}};
+ const db=new DatabaseSync(':memory:');for(const file of ['0001_vaults.sql','0002_accounts.sql'])db.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
+ let logins=0;
+ const env={MAX_VAULTS:maxVaults,LOGIN_LIMIT:{limit:async()=>({success:++logins<=10})},DB:{prepare:sql=>({bind:(...v)=>({first:async()=>db.prepare(sql).get(...v)??null,run:async()=>db.prepare(sql).run(...v)})})}};
  return {db,handle:(path,init)=>worker.fetch(new Request('https://app.test'+path,init),env)};
 }
 function device(server,state){
@@ -89,4 +90,38 @@ test('deleting the cloud copy turns sync off elsewhere and keeps local books',as
 });
 test('disconnecting mid-sync leaves the device disconnected',async()=>{
  const {a}=await pair(tx('1'));a.after=async()=>a.sync.disconnect();a.state.transactions.push(tx('x'));await a.sync.sync();assert.equal(a.sync.enabled(),false);assert.deepEqual(ids(a.state),['1','x']);
+});
+
+test('an account opens the same book on another device, whatever the case or accent encoding',async()=>{
+ const server=cloud(),a=device(server,book(tx('1')));await a.sync.setAccount('Giap.K','mật khẩu dài');assert.equal(a.sync.username(),'giap.k');
+ const b=device(server,demoState()),{code,username}=await b.sync.login(' giap.K ','mật khẩu dài'.normalize('NFD'));assert.equal(code,a.sync.code());assert.equal(b.sync.enabled(),false);
+ await b.sync.join(code,username);assert.deepEqual(ids(b.state),['1']);b.state.transactions.push(tx('b'));await b.sync.sync();await a.sync.sync();assert.deepEqual(ids(a.state),['1','b']);
+ assert.equal(a.sync.username(),'giap.k');assert.equal(b.sync.username(),'giap.k');
+});
+test('login rejects wrong passwords and unknown names alike, then slows down',async()=>{
+ const server=cloud(),a=device(server,book()),b=device(server,book());await a.sync.setAccount('giap','mat-khau-dung');
+ await assert.rejects(b.sync.login('giap','mat-khau-sai!'),/Sai tên/);await assert.rejects(b.sync.login('khac','mat-khau-dung'),/Sai tên/);assert.equal(b.sync.enabled(),false);
+ for(let i=0;i<8;i++)await server.handle('/api/login',{method:'POST',headers:{Authorization:'Bearer '+'0'.repeat(64)},body:'giap'});
+ await assert.rejects(b.sync.login('giap','mat-khau-dung'),/quá nhiều lần/);
+});
+test('the server never receives or stores the password or sync code',async()=>{
+ const server=cloud(),a=device(server,book()),sent=[];a.before=async init=>{sent.push(JSON.stringify(init));};await a.sync.setAccount('giap','mat-khau-dung');
+ const all=sent.join()+JSON.stringify(server.db.prepare('SELECT * FROM accounts').all());assert.match(all,/giap/);assert.ok(!all.includes('mat-khau-dung')&&!all.includes(a.sync.code())&&!all.includes(a.sync.code().replaceAll('-','')));
+ const token=JSON.parse(JSON.parse(sent.at(-1)).body).token;assert.ok(!JSON.stringify(server.db.prepare('SELECT * FROM accounts').all()).includes(token));
+});
+test('usernames are unique, and a taken name can be retried without a second book',async()=>{
+ const server=cloud(),a=device(server,book()),b=device(server,book(tx('b')));await a.sync.setAccount('giap','mat-khau-cua-a');
+ await assert.rejects(b.sync.setAccount('giap','mat-khau-cua-b'),/đã có người dùng/);await b.sync.setAccount('giap2','mat-khau-cua-b');
+ assert.equal(server.db.prepare('SELECT COUNT(*) AS n FROM vaults').get().n,2);assert.equal((await b.sync.login('giap','mat-khau-cua-a')).code,a.sync.code());
+});
+test('the sync code resets a forgotten password and reveals the existing account',async()=>{
+ const server=cloud(),a=device(server,book(tx('1'))),b=device(server,demoState());await a.sync.setAccount('giap','mat-khau-cu-1');
+ await b.sync.join(a.sync.code());assert.equal(b.sync.username(),'giap');await b.sync.setAccount('giap','mat-khau-moi-2');
+ await assert.rejects(b.sync.login('giap','mat-khau-cu-1'),/Sai tên/);assert.equal((await b.sync.login('giap','mat-khau-moi-2')).code,a.sync.code());
+});
+test('bad account input is refused, and deleting the cloud copy deletes the account',async()=>{
+ const server=cloud(),a=device(server,book());await assert.rejects(a.sync.setAccount('Giáp','mat-khau-dung'),/không dấu/);await assert.rejects(a.sync.setAccount('giap','ngan'),/10 ký tự/);assert.equal(a.sync.enabled(),false);
+ const headers={Authorization:'Bearer '+'0'.repeat(64)},token='1'.repeat(64);
+ assert.equal((await server.handle('/api/account',{method:'PUT',headers,body:JSON.stringify({token,wrapped:'x'})})).status,400);assert.equal((await server.handle('/api/account',{method:'PUT',headers,body:JSON.stringify({username:'giap',token,wrapped:'x'})})).status,404);assert.equal((await server.handle('/api/login',{headers})).status,405);
+ await a.sync.setAccount('giap','mat-khau-dung');await a.sync.destroy();assert.equal(server.db.prepare('SELECT COUNT(*) AS n FROM accounts').get().n,0);assert.equal(a.sync.username(),'');
 });

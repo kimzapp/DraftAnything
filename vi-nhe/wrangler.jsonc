@@ -6,6 +6,10 @@
   "assets": { "directory": "." },
   // Số sổ tối đa máy chủ chấp nhận, để người lạ không dùng hết hạn mức miễn phí.
   "vars": { "MAX_VAULTS": "5" },
+  // Mỗi địa chỉ IP được thử đăng nhập tối đa 10 lần mỗi phút.
+  "ratelimits": [
+    { "name": "LOGIN_LIMIT", "namespace_id": "4173", "simple": { "limit": 10, "period": 60 } }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

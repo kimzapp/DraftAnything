@@ -36,11 +36,26 @@ export function normalizeCode(input){
  return formatCode(c);
 }
 const utf8=new TextEncoder();
-async function derive(code){
- const root=await crypto.subtle.importKey('raw',utf8.encode(code.replaceAll('-','')),'HKDF',false,['deriveBits','deriveKey']);
+async function split(secret,authInfo,keyInfo){
+ const root=await crypto.subtle.importKey('raw',secret,'HKDF',false,['deriveBits','deriveKey']);
  const params=info=>({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(),info:utf8.encode(info)});
- const token=[...new Uint8Array(await crypto.subtle.deriveBits(params('vi-nhe/auth'),root,256))].map(b=>b.toString(16).padStart(2,'0')).join('');
- return {token,key:await crypto.subtle.deriveKey(params('vi-nhe/data'),root,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])};
+ const token=[...new Uint8Array(await crypto.subtle.deriveBits(params(authInfo),root,256))].map(b=>b.toString(16).padStart(2,'0')).join('');
+ return {token,key:await crypto.subtle.deriveKey(params(keyInfo),root,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])};
+}
+const derive=code=>split(utf8.encode(code.replaceAll('-','')),'vi-nhe/auth','vi-nhe/data');
+// Tài khoản: mật khẩu không rời khỏi máy. Máy chủ chỉ nhận token, còn khóa dùng để mã hóa mã đồng bộ thì giữ lại.
+// Đổi ITERATIONS hoặc cách tạo salt sẽ làm mọi tài khoản cũ không đăng nhập được.
+const ITERATIONS=600_000;
+export function normalizeUsername(input){
+ const name=String(input).trim().toLowerCase();
+ if(!/^[a-z0-9._-]{3,32}$/.test(name))throw new SyncError('Tên đăng nhập gồm 3–32 ký tự: chữ không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới.');
+ return name;
+}
+async function deriveAccount(username,password){
+ // NFKC: cùng một mật khẩu có dấu được gõ như nhau trên mọi hệ điều hành.
+ const root=await crypto.subtle.importKey('raw',utf8.encode(password.normalize('NFKC')),'PBKDF2',false,['deriveBits']);
+ const secret=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:utf8.encode('vi-nhe/account:'+username),iterations:ITERATIONS},root,256);
+ return split(secret,'vi-nhe/login','vi-nhe/wrap');
 }
 const pipe=async(bytes,stream)=>new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 async function seal(key,state){
@@ -48,9 +63,10 @@ async function seal(key,state){
  const body=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain)),all=new Uint8Array(12+body.length);all.set(iv);all.set(body,12);
  let text='';for(let i=0;i<all.length;i+=8192)text+=String.fromCharCode(...all.subarray(i,i+8192));return btoa(text);
 }
+async function decrypt(key,data){const all=Uint8Array.from(atob(data),c=>c.charCodeAt(0));const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:all.subarray(0,12)},key,all.subarray(12));return JSON.parse(new TextDecoder().decode(await pipe(plain,new DecompressionStream('gzip'))));}
 async function unseal(key,data){
  let state;
- try{const all=Uint8Array.from(atob(data),c=>c.charCodeAt(0));const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:all.subarray(0,12)},key,all.subarray(12));state=JSON.parse(new TextDecoder().decode(await pipe(plain,new DecompressionStream('gzip'))));}
+ try{state=await decrypt(key,data);}
  catch{throw new SyncError('Không giải mã được sổ trên cloud. Sổ trên máy này không bị thay đổi.');}
  try{return validateState(state);}catch{throw new SyncError('Sổ trên cloud thuộc phiên bản khác. Hãy tải lại trang để cập nhật app.');}
 }
@@ -59,17 +75,20 @@ async function unseal(key,data){
 export function createSync({storage,getLocal,applyState,onChange=()=>{},request=(...a)=>fetch(...a),lock=fn=>globalThis.navigator?.locks?navigator.locks.request('vi-nhe-sync',fn):fn()}){
  let status={phase:'idle',message:'',at:null},running=null,again=false;
  const load=()=>{try{const c=JSON.parse(storage.getItem(CONFIG));return c?.code?c:null;}catch{return null;}};
- const save=c=>storage.setItem(CONFIG,JSON.stringify(c));
+ const save=c=>storage.setItem(CONFIG,JSON.stringify(c)),patch=c=>save({...load(),...c});
  const setStatus=(phase,message='')=>{status={phase,message,at:phase==='idle'&&load()?new Date():status.at};onChange(status);};
- async function api(method,token,{rev='',body}={}){
+ async function api(method,token,{rev='',body,path='/api/vault'}={}){
   let res;
-  try{res=await request('/api/vault',{method,body,headers:{Authorization:'Bearer '+token,...(rev?{'X-Rev':rev}:{})},signal:AbortSignal.timeout(20000)});}
+  try{res=await request(path,{method,body,headers:{Authorization:'Bearer '+token,...(rev?{'X-Rev':rev}:{})},signal:AbortSignal.timeout(20000)});}
   catch{throw new SyncError('Chưa kết nối được. Sổ vẫn lưu trên máy và sẽ tự đồng bộ khi có mạng.','offline');}
-  if(res.ok)return {rev:res.headers.get('X-Rev'),data:res.status===200&&method==='GET'?await res.text().catch(()=>{throw new SyncError('Kết nối bị ngắt giữa chừng. App sẽ tự thử lại.','offline');}):null};
+  if(res.ok)return {rev:res.headers.get('X-Rev'),data:res.status===200&&(method==='GET'||method==='POST')?await res.text().catch(()=>{throw new SyncError('Kết nối bị ngắt giữa chừng. App sẽ tự thử lại.','offline');}):null};
   const error=(await res.json().catch(()=>({}))).error;
   if(error==='conflict')return {conflict:true};
   if(error==='no-vault')throw new SyncError('Không tìm thấy sổ trên cloud với mã này.','missing');
   if(error==='too-large')throw new SyncError('Sổ đã quá lớn để đồng bộ. Dữ liệu vẫn lưu trên máy này.');
+  if(error==='bad-login')throw new SyncError('Sai tên đăng nhập hoặc mật khẩu.');
+  if(error==='slow-down')throw new SyncError('Bạn đã thử quá nhiều lần. Hãy đợi một phút rồi thử lại.');
+  if(error==='username-taken')throw new SyncError('Tên đăng nhập này đã có người dùng. Hãy chọn tên khác.');
   if(error==='vault-limit')throw new SyncError('Máy chủ đã đủ số sổ cho phép (MAX_VAULTS).');
   if(error==='storage')throw new SyncError('Cloud đang bận hoặc hết hạn mức miễn phí trong ngày. App sẽ tự thử lại.');
   throw new SyncError('Địa chỉ này không có máy chủ đồng bộ. Hãy mở app từ địa chỉ Cloudflare.');
@@ -86,12 +105,12 @@ export function createSync({storage,getLocal,applyState,onChange=()=>{},request=
    // Từ đây đến lúc lưu không có await, nên không chen được thao tác nào của người dùng.
    const local=getLocal(),merged=mergeStates(local&&known.base,local||emptyState(),remote);
    if(!local||!sameState(merged,local))applyState(merged);
-   save({code,rev:got.rev,base:remote});
+   patch({rev:got.rev,base:remote});
    if(sameState(merged,remote))return;
    const put=await api('PUT',token,{rev:got.rev,body:await seal(key,merged)});
    if(put.conflict)continue;
    if(!current())return;
-   save({code,rev:put.rev,base:merged});
+   patch({rev:put.rev,base:merged});
    const now=getLocal();if(now&&sameState(now,merged))return;
   }
   throw new SyncError('Sổ đang được sửa liên tục ở nơi khác. App sẽ tự thử lại.');
@@ -107,16 +126,40 @@ export function createSync({storage,getLocal,applyState,onChange=()=>{},request=
    }finally{running=null;}})();
   return running;
  }
+ async function enable(){
+  const local=getLocal();if(!local)throw new SyncError('Hãy bắt đầu sổ của bạn trước khi bật đồng bộ.');
+  const code=newCode(),{token,key}=await derive(code),put=await api('PUT',token,{body:await seal(key,local)});
+  save({code,rev:put.rev,base:local});await sync();return code;
+ }
+ // Hỏi lại máy chủ, vì tài khoản có thể được tạo hoặc đổi tên từ thiết bị khác.
+ async function account(){
+  const code=load()?.code;if(!code)return '';
+  const username=(await api('GET',(await derive(code)).token,{path:'/api/account'})).data;
+  if(load()?.code===code)patch({username});
+  return username;
+ }
  return {
-  sync,status:()=>status,enabled:()=>!!load(),code:()=>load()?.code||'',
+  sync,status:()=>status,enabled:()=>!!load(),code:()=>load()?.code||'',username:()=>load()?.username||'',account,enable,
   // Gọi khi sổ trên máy bị mất hoặc hỏng, để lần tới gộp thêm thay vì hiểu nhầm là đã xóa.
-  forgetBase(){const c=load();if(c)save({code:c.code,rev:'',base:null});},
-  async enable(){
-   const local=getLocal();if(!local)throw new SyncError('Hãy bắt đầu sổ của bạn trước khi bật đồng bộ.');
-   const code=newCode(),{token,key}=await derive(code),put=await api('PUT',token,{body:await seal(key,local)});
-   save({code,rev:put.rev,base:local});await sync();return code;
+  forgetBase(){if(load())patch({rev:'',base:null});},
+  // Tạo tài khoản cho sổ này, hoặc đổi tên đăng nhập/mật khẩu nếu đã có.
+  async setAccount(name,password){
+   const username=normalizeUsername(name);
+   if([...password].length<10)throw new SyncError('Mật khẩu cần ít nhất 10 ký tự.');
+   const login=await deriveAccount(username,password);
+   // Nếu tên đã có người dùng thì đồng bộ vẫn bật; người dùng chỉ cần chọn tên khác.
+   if(!load())await enable();
+   const code=load()?.code;if(!code)throw new SyncError('Đồng bộ vừa bị tắt. Hãy thử lại.');
+   await api('PUT',(await derive(code)).token,{path:'/api/account',body:JSON.stringify({username,token:login.token,wrapped:await seal(login.key,{code})})});
+   if(load()?.code===code)patch({username});
   },
-  async join(input){const code=normalizeCode(input),{token,key}=await derive(code);await unseal(key,(await api('GET',token)).data);save({code,rev:'',base:null});await sync();},
+  // Chỉ kiểm tra tài khoản và trả mã đồng bộ; gọi join để thật sự kết nối.
+  async login(name,password){
+   const username=normalizeUsername(name),{token,key}=await deriveAccount(username,password);
+   const {data}=await api('POST',token,{path:'/api/login',body:username});
+   return {username,code:(await decrypt(key,data)).code};
+  },
+  async join(input,username=''){const code=normalizeCode(input),{token,key}=await derive(code);await unseal(key,(await api('GET',token)).data);save({code,rev:'',base:null,username});await sync();if(!username)await account().catch(()=>{});},
   disconnect(){storage.removeItem(CONFIG);setStatus('idle');},
   async destroy(){const code=load()?.code;if(!code)return;await api('DELETE',(await derive(code)).token);storage.removeItem(CONFIG);setStatus('idle');}
  };

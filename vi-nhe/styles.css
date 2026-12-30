@@ -6,3 +6,4 @@
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 .sync-card{margin-bottom:23px}.sync-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}.settings .sync-actions .secondary,.sync-actions .secondary{margin-top:0}.sync-form{display:flex;align-items:end;gap:12px;margin-top:22px;max-width:560px}.sync-form label{flex:1;min-width:0}.sync-code{font-family:ui-monospace,Consolas,monospace;font-size:18px;line-height:1.7;text-align:center;background:#f2f6ef;border-radius:10px;padding:16px;margin:18px 0;user-select:all;overflow-wrap:anywhere}
 @media(max-width:700px){.sync-form{flex-direction:column;align-items:stretch}}
+.form-error{color:#c04b42;font-size:13px;margin:12px 0 0}.form-error:empty{display:none}.demo-banner>span{flex:1}.plain-text{color:var(--green)}button.avatar{color:inherit;padding:0}

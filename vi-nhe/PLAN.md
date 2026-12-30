@@ -47,3 +47,5 @@ P3: OCR hóa đơn có xác nhận, connector ngân hàng chỉ khi có API/ủy
 Chưa xác minh trực quan trên desktop/mobile: browser access host không khả dụng trong phiên làm việc. Các kiểm thử controller không thay thế browser end-to-end hoặc kiểm tra layout. Roadmap P1–P3 là hướng mở rộng, chưa triển khai.
 
 Bản 1.1 (30/12/2026): thêm đồng bộ tùy chọn có mã hóa qua Cloudflare Workers và D1.
+
+Bản 1.2 (30/12/2026): thêm tài khoản tùy chọn (tên đăng nhập + mật khẩu) để lấy lại mã đồng bộ; vẫn mã hóa đầu cuối.
